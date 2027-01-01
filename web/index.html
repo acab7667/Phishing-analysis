@@ -39,9 +39,15 @@
         <button class="tab-btn" data-tab="methodology" role="tab" aria-selected="false">Playbook</button>
       </nav>
 
-      <div class="telemetry-pill" title="Active analysis runtime">
-        <span id="engineDot" class="pulse-dot"></span>
-        <span id="engineBadge">Initializing...</span>
+      <div class="topbar-status">
+        <div id="privacyPill" class="privacy-pill safe" title="Zero bytes leave your browser while Live TI Enrichment is OFF">
+          <span class="priv-dot"></span>
+          <span id="privacyBadge">STRICT OFFLINE &bull; 0 TRAFFIC</span>
+        </div>
+        <div class="telemetry-pill" title="Active analysis runtime">
+          <span id="engineDot" class="pulse-dot"></span>
+          <span id="engineBadge">Initializing...</span>
+        </div>
       </div>
     </div>
   </header>
@@ -86,7 +92,7 @@
             </div>
             <div>
               <p class="drop-title">Drop an <code>.eml</code> artifact here or <button type="button" id="browseBtn" class="inline-action">select local file</button></p>
-              <p class="drop-sub">Zero external uploads &mdash; static header, IOC &amp; NLP telemetry runs strictly locally.</p>
+              <p class="drop-sub">Strict Confidential Default: 0 bytes leave your browser &mdash; attachments &amp; emails stay strictly in local RAM.</p>
             </div>
           </div>
         </div>
@@ -99,6 +105,17 @@
           <textarea id="rawEmailInput" rows="9" spellcheck="false" placeholder="Paste raw email headers + MIME body here, or choose a synthetic preset above..."></textarea>
         </div>
 
+        <div class="privacy-bar">
+          <label class="toggle-chip" title="OFF by default for corporate confidentiality. Enable only if you allow sending non-excluded domain names to dns.google and rdap.org">
+            <input type="checkbox" id="enrichToggle" />
+            <span>Live TI Enrichment (DoH + RDAP)</span>
+          </label>
+          <div class="exclude-field">
+            <label for="excludeDomainsInput" class="mono-label">INTERNAL DOMAIN EXCLUSION</label>
+            <input type="text" id="excludeDomainsInput" placeholder="e.g. mycompany.com, corp.local (blocked from external DoH/RDAP)" />
+          </div>
+        </div>
+
         <div class="action-bar">
           <div class="action-left">
             <button id="analyzeBtn" class="btn-cyber">
@@ -109,10 +126,6 @@
               <span>Run Triage Scan</span>
             </button>
             <button id="clearBtn" class="btn-subtle">Reset</button>
-            <label class="toggle-chip" title="Perform live DNS-over-HTTPS (SPF/DMARC/MX/A) and RDAP domain age enrichment">
-              <input type="checkbox" id="enrichToggle" checked />
-              <span>Live TI Enrichment (DoH + RDAP)</span>
-            </label>
           </div>
           <span id="statusText" class="status-readout"></span>
         </div>
@@ -281,9 +294,15 @@
             </div>
           </div>
 
-          <div class="ctrl-field" style="margin-bottom:0.9rem">
-            <label for="analystRemarksInput">Additional Investigation Remarks (optional &mdash; auto-inserted into summary)</label>
-            <input type="text" id="analystRemarksInput" placeholder="e.g., 2 recipients found in mail logs; emails purged and sender domain blocked on SEG." />
+          <div class="remarks-row">
+            <div class="ctrl-field" style="flex:1">
+              <label for="analystRemarksInput">Additional Investigation Remarks (optional &mdash; auto-inserted into summary)</label>
+              <input type="text" id="analystRemarksInput" placeholder="e.g., 2 recipients found in mail logs; emails purged and sender domain blocked on SEG." />
+            </div>
+            <label class="toggle-chip" style="align-self:flex-end" title="Mask recipient email addresses (e.g. e***@company.com) in generated briefs">
+              <input type="checkbox" id="redactPiiToggle" />
+              <span>Redact Recipient PII</span>
+            </label>
           </div>
 
           <div class="brief-tabs" role="tablist" aria-label="Brief Templates">

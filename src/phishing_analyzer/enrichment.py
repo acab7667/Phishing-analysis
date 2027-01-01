@@ -125,13 +125,42 @@ def _doh_query(domain: str, rr_type: str, fetcher: HttpFetcher, timeout: float) 
     return answers
 
 
+def is_excluded_internal_domain(domain: str, excluded_domains: Optional[List[str]] = None) -> bool:
+    """Return True if domain matches any analyst-configured confidential internal domain."""
+    if not excluded_domains:
+        return False
+    clean = (domain or "").strip().lower().rstrip(".")
+    if not clean:
+        return False
+    for raw in excluded_domains:
+        ex = (raw or "").strip().lower().lstrip("*.").rstrip(".")
+        if ex and (clean == ex or clean.endswith(f".{ex}")):
+            return True
+    return False
+
+
 def enrich_domain_dns_and_rdap(
     domain: str,
     fetcher: HttpFetcher = _default_http_get_json,
     timeout: float = 5.0,
+    excluded_domains: Optional[List[str]] = None,
 ) -> Dict[str, object]:
     """Perform live DoH (A, MX, SPF, DMARC) and RDAP domain age enrichment."""
     org = organizational_domain(domain)
+    if is_excluded_internal_domain(domain, excluded_domains):
+        return {
+            "domain": domain,
+            "org_domain": org,
+            "status": "excluded_internal",
+            "note": "Confidential internal domain excluded — blocked from external DNS/RDAP/TI lookup.",
+            "a_records": [],
+            "mx_records": [],
+            "spf_record": "",
+            "dmarc_record": "",
+            "registration_date": None,
+            "domain_age_days": None,
+            "newly_registered": False,
+        }
     if is_reserved_documentation_domain(domain):
         return {
             "domain": domain,
@@ -280,6 +309,7 @@ def enrich_iocs(
     abuseipdb_api_key: Optional[str] = None,
     fetcher: HttpFetcher = _default_http_get_json,
     timeout: float = 5.0,
+    excluded_domains: Optional[List[str]] = None,
 ) -> EnrichmentReport:
     """Enrich extracted IOCs with DNS/RDAP and optional VirusTotal/AbuseIPDB intelligence."""
     pivots = build_pivot_links(iocs)
@@ -307,8 +337,15 @@ def enrich_iocs(
 
     # Cap lookups per email to stay polite and responsive
     for dom in iocs.domains[:6]:
-        res = enrich_domain_dns_and_rdap(dom, fetcher=fetcher, timeout=timeout)
+        res = enrich_domain_dns_and_rdap(
+            dom,
+            fetcher=fetcher,
+            timeout=timeout,
+            excluded_domains=excluded_domains,
+        )
         domain_results.append(res)
+        if res.get("status") == "excluded_internal":
+            continue
         if res.get("status") == "enriched":
             if res.get("newly_registered"):
                 findings.append({

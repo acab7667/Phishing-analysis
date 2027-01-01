@@ -99,6 +99,26 @@ class TestEnrichment(unittest.TestCase):
         self.assertIn("ENRICH_ABUSEIPDB_HIGH_RISK", rule_ids)
         self.assertGreater(report.risk_boost, 0)
 
+    def test_excluded_internal_domain_triggers_zero_external_calls(self) -> None:
+        calls = []
+
+        def tracking_fetcher(url: str, headers: Dict[str, str], timeout: float) -> Optional[Dict[str, object]]:
+            calls.append(url)
+            return None
+
+        iocs = IocCollection(domains=["corp.secret-company.my", "secret-company.my"])
+        report = enrich_iocs(
+            iocs,
+            enable_live=True,
+            vt_api_key="test-vt-key",
+            fetcher=tracking_fetcher,
+            excluded_domains=["secret-company.my"],
+        )
+
+        self.assertEqual(calls, [])
+        self.assertEqual(len(report.domains), 2)
+        self.assertTrue(all(d["status"] == "excluded_internal" for d in report.domains))
+
 
 if __name__ == "__main__":
     unittest.main()

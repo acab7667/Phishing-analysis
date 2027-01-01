@@ -32,8 +32,14 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         print(f"Error: file not found: {target}", file=sys.stderr)
         return 1
 
+    raw_ex = getattr(args, "exclude_domain", None) or []
+    excluded_domains = [d.strip() for item in raw_ex for d in item.split(",") if d.strip()]
     analyzer = PhishingAnalyzer(model_path=args.model)
-    report = analyzer.analyze_file(target, enrich=bool(getattr(args, "enrich", False)))
+    report = analyzer.analyze_file(
+        target,
+        enrich=bool(getattr(args, "enrich", False)),
+        excluded_domains=excluded_domains,
+    )
     output = _render_report(report, args.format)
 
     if args.output:
@@ -133,6 +139,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--enrich",
         action="store_true",
         help="Enable live DoH DNS, RDAP domain age, and VirusTotal/AbuseIPDB enrichment (uses VT_API_KEY / ABUSEIPDB_API_KEY if set).",
+    )
+    p_analyze.add_argument(
+        "--exclude-domain",
+        action="append",
+        default=[],
+        help="Confidential internal domain(s) to exclude from external DNS/RDAP/TI lookups (comma-separated or repeatable).",
     )
     p_analyze.set_defaults(func=_cmd_analyze)
 

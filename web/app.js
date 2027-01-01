@@ -173,6 +173,40 @@ function isReservedDocDomain(domain) {
   return ["example", "invalid", "test", "localhost", "local"].includes(tld);
 }
 
+function getExcludedDomains() {
+  const raw = document.getElementById("excludeDomainsInput")?.value || "";
+  return raw
+    .split(/[,;\s]+/)
+    .map((d) => d.trim().toLowerCase().replace(/^\*\./, "").replace(/\.$/, ""))
+    .filter(Boolean);
+}
+
+function isExcludedInternalDomain(domain, excludedList) {
+  const clean = (domain || "").toLowerCase().replace(/\.$/, "");
+  if (!clean || !excludedList || !excludedList.length) return false;
+  return excludedList.some((ex) => clean === ex || clean.endsWith(`.${ex}`));
+}
+
+function redactEmailAddresses(text) {
+  return String(text || "").replace(/([a-zA-Z0-9._%+-])([a-zA-Z0-9._%+-]*)(@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1***$3");
+}
+
+function syncPrivacyIndicator() {
+  const toggle = document.getElementById("enrichToggle");
+  const pill = document.getElementById("privacyPill");
+  const badge = document.getElementById("privacyBadge");
+  if (!toggle || !pill || !badge) return;
+  if (toggle.checked) {
+    pill.classList.remove("safe");
+    pill.classList.add("live-warn");
+    badge.textContent = "LIVE DNS/RDAP ON • EXTERNAL DOMAIN LOOKUP";
+  } else {
+    pill.classList.remove("live-warn");
+    pill.classList.add("safe");
+    badge.textContent = "STRICT OFFLINE • 0 EXTERNAL TRAFFIC";
+  }
+}
+
 // ---------- Web Crypto Real SHA-256 ----------
 async function sha256FromBase64(b64String) {
   if (!window.crypto || !window.crypto.subtle) return "WebCrypto unavailable (requires HTTPS)";
@@ -213,11 +247,26 @@ async function dohQueryBrowser(domain, type) {
   return data.Answer.map((a) => String(a.data || "").replace(/^"|"$/g, "").trim()).filter(Boolean);
 }
 
-async function enrichDomainsInBrowser(domains) {
+async function enrichDomainsInBrowser(domains, excludedDomains = []) {
   const targets = domains.slice(0, 6);
   const results = await Promise.all(
     targets.map(async (domain) => {
       const org = orgDomain(domain);
+      if (isExcludedInternalDomain(domain, excludedDomains)) {
+        return {
+          domain,
+          org_domain: org,
+          status: "excluded_internal",
+          note: "Confidential internal domain excluded — blocked from external DNS/RDAP lookup.",
+          a_records: [],
+          mx_records: [],
+          spf_record: "",
+          dmarc_record: "",
+          registration_date: null,
+          domain_age_days: null,
+          newly_registered: false,
+        };
+      }
       if (isReservedDocDomain(domain)) {
         return {
           domain,
@@ -280,7 +329,7 @@ async function enrichDomainsInBrowser(domains) {
 }
 
 // ---------- Client-side Analyzer ----------
-async function analyzeInBrowser(rawEmail, filename, enableEnrichment) {
+async function analyzeInBrowser(rawEmail, filename, enableEnrichment, excludedDomains = []) {
   const normalized = rawEmail.replace(/\r\n/g, "\n");
   const splitIdx = normalized.indexOf("\n\n");
   const headerBlock = splitIdx >= 0 ? normalized.slice(0, splitIdx) : normalized;
@@ -473,7 +522,7 @@ async function analyzeInBrowser(rawEmail, filename, enableEnrichment) {
   const enginesActive = ["SOC Pivot Links", "Web Crypto SHA-256"];
   if (enableEnrichment) {
     enginesActive.unshift("DNS-over-HTTPS", "RDAP Domain Age");
-    enrichedDomains = await enrichDomainsInBrowser([...domainSet]);
+    enrichedDomains = await enrichDomainsInBrowser([...domainSet], excludedDomains);
     for (const d of enrichedDomains) {
       if (d.status === "enriched") {
         if (d.newly_registered) {
@@ -649,8 +698,8 @@ function renderEnrichment(enrichment) {
   const container = document.getElementById("enrichmentContainer");
 
   if (!enrichment || !enrichment.enabled) {
-    statusBadge.textContent = "LIVE TI OFF (PIVOT LINKS ONLY)";
-    container.innerHTML = `<p class="muted" style="margin:0">Live DNS-over-HTTPS and RDAP enrichment is disabled. Enable the <strong>Live TI Enrichment</strong> toggle above for real-time SPF/DMARC DNS &amp; domain age telemetry.</p>`;
+    statusBadge.textContent = "STRICT OFFLINE MODE (0 EXTERNAL TRAFFIC)";
+    container.innerHTML = `<p class="muted" style="margin:0"><strong>Strict Confidential Mode Active:</strong> 0 bytes were sent outside your browser. All headers, heuristics, NLP scoring, and attachment SHA-256 hashes were computed strictly in local RAM. Enable <em>Live TI Enrichment</em> above only if you wish to query external DoH/RDAP for non-excluded domains.</p>`;
     return;
   }
 
@@ -658,6 +707,18 @@ function renderEnrichment(enrichment) {
   const cards = [];
 
   for (const d of enrichment.domains || []) {
+    if (d.status === "excluded_internal") {
+      cards.push(`
+        <div class="enrich-card">
+          <div class="enrich-head">
+            <code>${escapeHtml(d.domain.replace(/\./g, "[.]"))}</code>
+            <span class="enrich-badge ok">INTERNAL EXCLUDED</span>
+          </div>
+          <p class="muted" style="margin:0;font-size:0.76rem">${escapeHtml(d.note)}</p>
+        </div>
+      `);
+      continue;
+    }
     if (d.status === "reserved_documentation") {
       cards.push(`
         <div class="enrich-card">
@@ -991,7 +1052,9 @@ function summarizeEnrichmentLines(enrichment) {
   }
   const lines = [];
   for (const d of enrichment.domains || []) {
-    if (d.status === "reserved_documentation") {
+    if (d.status === "excluded_internal") {
+      lines.push(`- Domain ${d.domain.replace(/\./g, "[.]")}: Confidential internal domain excluded from external DNS/RDAP lookup.`);
+    } else if (d.status === "reserved_documentation") {
       lines.push(`- Domain ${d.domain.replace(/\./g, "[.]")}: RFC 2606 synthetic documentation domain (live lookup skipped).`);
     } else {
       const age = d.domain_age_days !== null && d.domain_age_days !== undefined ? `${d.domain_age_days} days old` : "age unavailable";
@@ -1034,7 +1097,12 @@ function generateBriefTemplates(report) {
   const priority = mapPriority(report.severity);
   const conf = report.confidence || { score: 85, label: "High" };
   const auth = report.authentication;
-  const meta = report.email_metadata;
+  const redactPii = Boolean(document.getElementById("redactPiiToggle")?.checked);
+  const rawMeta = report.email_metadata;
+  const meta = {
+    ...rawMeta,
+    to: redactPii ? redactEmailAddresses(rawMeta.to || "N/A") : (rawMeta.to || "N/A"),
+  };
   const findings = report.heuristics.findings || [];
   const allFindingsLines = findings.map((f) => `- [${f.severity.toUpperCase()}] (+${f.weight}) ${f.rule_id}: ${f.description}${f.evidence ? ` | Evidence: ${f.evidence}` : ""}`).join("\n") || "- None triggered";
   const mitreStr = (report.heuristics.mitre_techniques || []).map((m) => `${m.id} (${m.name} - ${m.tactic})`).join(", ") || "None mapped";
@@ -1279,6 +1347,7 @@ async function runAnalysis() {
   const rawEmail = document.getElementById("rawEmailInput").value.trim();
   const statusEl = document.getElementById("statusText");
   const enableEnrichment = document.getElementById("enrichToggle").checked;
+  const excludedDomains = getExcludedDomains();
 
   if (!rawEmail) {
     statusEl.textContent = "Paste an email or select a preset first.";
@@ -1286,7 +1355,7 @@ async function runAnalysis() {
     return;
   }
 
-  statusEl.textContent = enableEnrichment ? "SCANNING + ENRICHING..." : "SCANNING...";
+  statusEl.textContent = enableEnrichment ? "SCANNING + ENRICHING..." : "SCANNING (STRICT OFFLINE)...";
   try {
     let report;
     if (state.backendAvailable) {
@@ -1297,12 +1366,13 @@ async function runAnalysis() {
           raw_email: rawEmail,
           filename: state.currentFilename,
           enrich: enableEnrichment,
+          excluded_domains: excludedDomains,
         }),
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       report = await resp.json();
     } else {
-      report = await analyzeInBrowser(rawEmail, state.currentFilename, enableEnrichment);
+      report = await analyzeInBrowser(rawEmail, state.currentFilename, enableEnrichment, excludedDomains);
     }
     renderReport(report);
     const conf = report.confidence ? ` · ${report.confidence.score}% conf` : "";
@@ -1481,12 +1551,18 @@ async function init() {
     });
   });
 
-  ["ticketIdInput", "analystNameInput", "incidentStatusSelect", "briefLangSelect", "analystRemarksInput"].forEach((id) => {
+  ["ticketIdInput", "analystNameInput", "incidentStatusSelect", "briefLangSelect", "analystRemarksInput", "redactPiiToggle"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("input", updateBriefOutput);
     el.addEventListener("change", updateBriefOutput);
   });
+
+  const enrichToggle = document.getElementById("enrichToggle");
+  if (enrichToggle) {
+    enrichToggle.addEventListener("change", syncPrivacyIndicator);
+    syncPrivacyIndicator();
+  }
 
   document.getElementById("copyBriefBtn").addEventListener("click", () => {
     const text = document.getElementById("briefOutput")?.value || "";

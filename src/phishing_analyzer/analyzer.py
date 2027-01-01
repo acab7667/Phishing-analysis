@@ -111,13 +111,18 @@ class PhishingAnalyzer:
         fallback_labels = ["phishing", "phishing", "benign", "benign"]
         return PhishingNaiveBayes().fit(fallback_texts, fallback_labels)
 
-    def analyze_parsed(self, parsed: ParsedEmail, enrich: bool = False) -> AnalysisReport:
+    def analyze_parsed(
+        self,
+        parsed: ParsedEmail,
+        enrich: bool = False,
+        excluded_domains: Optional[list[str]] = None,
+    ) -> AnalysisReport:
         """Analyze a pre-parsed email object with optional live TI enrichment."""
         auth = analyze_authentication(parsed)
         iocs = extract_iocs(parsed)
         heuristics = evaluate_heuristics(parsed, auth, iocs)
         ml_pred = self.model.predict(parsed.combined_text)
-        enrichment = enrich_iocs(iocs, enable_live=enrich)
+        enrichment = enrich_iocs(iocs, enable_live=enrich, excluded_domains=excluded_domains)
 
         # Merge any live enrichment findings into heuristic findings list
         for ef in enrichment.additional_findings:
@@ -200,15 +205,26 @@ class PhishingAnalyzer:
             confidence_label=confidence_label,
         )
 
-    def analyze_bytes(self, raw_bytes: bytes, source_name: str = "input.eml", enrich: bool = False) -> AnalysisReport:
+    def analyze_bytes(
+        self,
+        raw_bytes: bytes,
+        source_name: str = "input.eml",
+        enrich: bool = False,
+        excluded_domains: Optional[list[str]] = None,
+    ) -> AnalysisReport:
         """Analyze raw `.eml` bytes."""
         parsed = parse_eml_bytes(raw_bytes, source_name=source_name)
-        return self.analyze_parsed(parsed, enrich=enrich)
+        return self.analyze_parsed(parsed, enrich=enrich, excluded_domains=excluded_domains)
 
-    def analyze_file(self, path: str | Path, enrich: bool = False) -> AnalysisReport:
+    def analyze_file(
+        self,
+        path: str | Path,
+        enrich: bool = False,
+        excluded_domains: Optional[list[str]] = None,
+    ) -> AnalysisReport:
         """Analyze an `.eml` file from disk."""
         parsed = parse_eml_file(path)
-        return self.analyze_parsed(parsed, enrich=enrich)
+        return self.analyze_parsed(parsed, enrich=enrich, excluded_domains=excluded_domains)
 
 
 def analyze_eml_bytes(raw_bytes: bytes, source_name: str = "input.eml", enrich: bool = False) -> AnalysisReport:

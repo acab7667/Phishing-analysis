@@ -118,6 +118,7 @@ def create_handler(analyzer: PhishingAnalyzer):
             content_type = (self.headers.get("Content-Type") or "").lower()
 
             enrich = False
+            excluded_domains = []
             if "application/json" in content_type:
                 try:
                     data = json.loads(raw_body.decode("utf-8"))
@@ -127,6 +128,9 @@ def create_handler(analyzer: PhishingAnalyzer):
                 raw_email = str(data.get("raw_email", ""))
                 filename = str(data.get("filename", "pasted_email.eml")) or "pasted_email.eml"
                 enrich = bool(data.get("enrich", False))
+                raw_ex = data.get("excluded_domains") or []
+                if isinstance(raw_ex, list):
+                    excluded_domains = [str(x).strip() for x in raw_ex if str(x).strip()]
                 email_bytes = raw_email.encode("utf-8")
             else:
                 email_bytes = raw_body
@@ -136,7 +140,12 @@ def create_handler(analyzer: PhishingAnalyzer):
                 self._send_json({"error": "Email content is empty."}, status=HTTPStatus.BAD_REQUEST)
                 return
 
-            report = analyzer.analyze_bytes(email_bytes, source_name=filename, enrich=enrich)
+            report = analyzer.analyze_bytes(
+                email_bytes,
+                source_name=filename,
+                enrich=enrich,
+                excluded_domains=excluded_domains,
+            )
             payload = report.to_dict()
             payload["markdown_report"] = format_markdown(report)
             self._send_json(payload)
