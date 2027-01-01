@@ -2,6 +2,8 @@
 
 A comprehensive, zero-dependency **Defensive Phishing Email Analysis Toolkit, NLP/ML Classifier, Interactive Web Workbench, and SOC / Blue Team Case Study Repository**.
 
+> **Live Web Workbench (GitHub Pages):** https://acab7667.github.io/Phishing-analysis/
+
 Built for cybersecurity analysts, SOC triage training, threat hunting, and educational phishing defense.
 
 ---
