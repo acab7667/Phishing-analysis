@@ -473,8 +473,36 @@ textarea::placeholder {
 
 .action-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
+}
+
+.toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.48rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-soft);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.toggle-chip:hover {
+  border-color: var(--border-bright);
+  background: rgba(34, 211, 238, 0.06);
+}
+
+.toggle-chip input[type="checkbox"] {
+  accent-color: var(--cyan);
+  margin: 0;
+  cursor: pointer;
 }
 
 .btn-cyber {
@@ -641,6 +669,122 @@ textarea::placeholder {
 .severity-text {
   font-size: 0.78rem;
   color: var(--muted-2);
+}
+
+.confidence-pill {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--cyan);
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.09);
+  border: 1px solid rgba(34, 211, 238, 0.26);
+}
+
+.engine-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.32rem;
+  width: 100%;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.engine-tag {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.04em;
+  color: var(--muted-2);
+  padding: 0.16rem 0.45rem;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+}
+
+.engine-tag.live {
+  color: var(--green);
+  border-color: rgba(52, 211, 153, 0.28);
+  background: rgba(52, 211, 153, 0.08);
+}
+
+/* Enrichment Grid & Pivot Buttons */
+.enrichment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 0.85rem;
+}
+
+.enrich-card {
+  background: rgba(5, 8, 15, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.9rem;
+}
+
+.enrich-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+}
+
+.enrich-badge {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 0.18rem 0.48rem;
+  border-radius: 6px;
+}
+.enrich-badge.ok { background: rgba(52, 211, 153, 0.12); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.3); }
+.enrich-badge.warn { background: rgba(251, 191, 36, 0.12); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.3); }
+.enrich-badge.danger { background: rgba(248, 113, 113, 0.14); color: var(--red); border: 1px solid rgba(248, 113, 113, 0.32); }
+.enrich-badge.muted { background: rgba(148, 163, 184, 0.1); color: var(--muted-2); border: 1px solid var(--border); }
+
+.enrich-kv {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 0.3rem 0.5rem;
+  font-size: 0.76rem;
+}
+.enrich-kv dt {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.enrich-kv dd {
+  margin: 0;
+  color: var(--text-soft);
+  word-break: break-word;
+}
+
+.ioc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.pivot-link {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  text-decoration: none;
+  color: var(--text-soft);
+  padding: 0.16rem 0.42rem;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.pivot-link:hover {
+  color: var(--cyan);
+  border-color: var(--border-bright);
+  background: rgba(34, 211, 238, 0.1);
 }
 
 .dual-meters {

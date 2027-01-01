@@ -31,7 +31,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         return 1
 
     analyzer = PhishingAnalyzer(model_path=args.model)
-    report = analyzer.analyze_file(target)
+    report = analyzer.analyze_file(target, enrich=bool(getattr(args, "enrich", False)))
     output = _render_report(report, args.format)
 
     if args.output:
@@ -127,6 +127,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_analyze.add_argument("-o", "--output", help="Optional path to save the rendered report.")
     p_analyze.add_argument("--model", default=None, help="Optional path to trained ML model JSON.")
+    p_analyze.add_argument(
+        "--enrich",
+        action="store_true",
+        help="Enable live DoH DNS, RDAP domain age, and VirusTotal/AbuseIPDB enrichment (uses VT_API_KEY / ABUSEIPDB_API_KEY if set).",
+    )
     p_analyze.set_defaults(func=_cmd_analyze)
 
     p_batch = sub.add_parser("batch", help="Analyze all .eml files in a directory.")

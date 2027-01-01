@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -56,7 +57,16 @@ def create_handler(analyzer: PhishingAnalyzer):
             path = parsed.path
 
             if path == "/api/health":
-                self._send_json({"status": "ok", "engine": "python-backend"})
+                self._send_json({
+                    "status": "ok",
+                    "engine": "python-backend",
+                    "enrichment": {
+                        "doh": True,
+                        "rdap": True,
+                        "virustotal": bool(os.environ.get("VT_API_KEY")),
+                        "abuseipdb": bool(os.environ.get("ABUSEIPDB_API_KEY")),
+                    },
+                })
                 return
 
             if path == "/api/model-info":
@@ -107,6 +117,7 @@ def create_handler(analyzer: PhishingAnalyzer):
             raw_body = self.rfile.read(length)
             content_type = (self.headers.get("Content-Type") or "").lower()
 
+            enrich = False
             if "application/json" in content_type:
                 try:
                     data = json.loads(raw_body.decode("utf-8"))
@@ -115,6 +126,7 @@ def create_handler(analyzer: PhishingAnalyzer):
                     return
                 raw_email = str(data.get("raw_email", ""))
                 filename = str(data.get("filename", "pasted_email.eml")) or "pasted_email.eml"
+                enrich = bool(data.get("enrich", False))
                 email_bytes = raw_email.encode("utf-8")
             else:
                 email_bytes = raw_body
@@ -124,7 +136,7 @@ def create_handler(analyzer: PhishingAnalyzer):
                 self._send_json({"error": "Email content is empty."}, status=HTTPStatus.BAD_REQUEST)
                 return
 
-            report = analyzer.analyze_bytes(email_bytes, source_name=filename)
+            report = analyzer.analyze_bytes(email_bytes, source_name=filename, enrich=enrich)
             payload = report.to_dict()
             payload["markdown_report"] = format_markdown(report)
             self._send_json(payload)

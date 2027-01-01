@@ -109,6 +109,10 @@
               <span>Run Triage Scan</span>
             </button>
             <button id="clearBtn" class="btn-subtle">Reset</button>
+            <label class="toggle-chip" title="Perform live DNS-over-HTTPS (SPF/DMARC/MX/A) and RDAP domain age enrichment">
+              <input type="checkbox" id="enrichToggle" checked />
+              <span>Live TI Enrichment (DoH + RDAP)</span>
+            </label>
           </div>
           <span id="statusText" class="status-readout"></span>
         </div>
@@ -135,6 +139,7 @@
             <div class="verdict-stack">
               <span id="verdictBadge" class="verdict-pill">BENIGN</span>
               <span id="severityLabel" class="severity-text">Severity: Low</span>
+              <span id="confidenceBadge" class="confidence-pill">Confidence: 0%</span>
             </div>
 
             <div class="dual-meters">
@@ -153,6 +158,7 @@
                 <div class="meter-track"><div id="mlBar" class="meter-fill indigo"></div></div>
               </div>
             </div>
+            <div id="activeEnginesStrip" class="engine-tags"></div>
           </article>
 
           <article class="glass-card meta-card">
@@ -198,17 +204,29 @@
           </div>
         </article>
 
+        <!-- Bento Row 2.5: Live Threat Intel Enrichment Matrix -->
+        <article class="glass-card">
+          <div class="card-top">
+            <div>
+              <span class="eyebrow">05 / LIVE THREAT INTELLIGENCE ENRICHMENT</span>
+              <h2>DNS-over-HTTPS, RDAP Age &amp; External Reputation</h2>
+            </div>
+            <span id="enrichmentStatusBadge" class="mono muted-sm">STANDBY</span>
+          </div>
+          <div id="enrichmentContainer" class="enrichment-grid"></div>
+        </article>
+
         <!-- Bento Row 3: Defanged IOCs + ML / MITRE / Containment -->
         <div class="bento-split">
           <article class="glass-card">
-            <span class="eyebrow">05 / INDICATORS OF COMPROMISE</span>
-            <h2>Defanged IOC Vault</h2>
-            <p class="hint-line">All links, domains &amp; IPs are neutralized for safe SOC sharing. Click any item to copy.</p>
+            <span class="eyebrow">06 / INDICATORS OF COMPROMISE</span>
+            <h2>Defanged IOC Vault &amp; SOC Pivots</h2>
+            <p class="hint-line">Neutralized for safe sharing. Click an IOC to copy, or use 1-click TI pivot chips (VT / URLScan / AbuseIPDB / OTX).</p>
             <div id="iocsContainer"></div>
           </article>
 
           <article class="glass-card">
-            <span class="eyebrow">06 / INTELLIGENCE &amp; RESPONSE</span>
+            <span class="eyebrow">07 / INTELLIGENCE &amp; RESPONSE</span>
             <h2>NLP Signals &amp; MITRE ATT&amp;CK</h2>
             <div id="mlTokensContainer"></div>
 

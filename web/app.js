@@ -1,7 +1,8 @@
 /* PHISH//SCAN — Minimalist Futuristic Dual-Mode Workbench
- * - Connected Mode: talks to Python backend (`phishing-analyzer serve`)
- * - Standalone Mode: runs full .eml parser, SPF/DKIM/DMARC inspector,
- *   URL/IOC defanger, heuristic engine & lightweight NLP scorer in-browser.
+ * - Connected Mode: Python backend + full ML + DoH/RDAP + optional VirusTotal/AbuseIPDB
+ * - Standalone Browser Mode (GitHub Pages): full .eml parser, SPF/DKIM/DMARC,
+ *   real Web Crypto SHA-256 attachment hashing, live DoH DNS + RDAP domain age,
+ *   1-click SOC pivot links (VT / URLScan / AbuseIPDB / OTX), and Confidence scoring.
  */
 
 const BUILTIN_SAMPLES = {
@@ -88,6 +89,7 @@ Acme Engineering Team`
 
 const state = {
   backendAvailable: false,
+  backendEnrichmentCaps: null,
   currentFilename: "pasted_email.eml",
   lastReport: null,
   toastTimer: null,
@@ -108,7 +110,7 @@ function showToast(message) {
   el.textContent = message;
   el.classList.add("show");
   if (state.toastTimer) clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+  state.toastTimer = setTimeout(() => el.classList.remove("show"), 2500);
 }
 
 async function copyText(text, label = "Copied to clipboard") {
@@ -162,8 +164,122 @@ function extractDomain(addr) {
   return match ? match[1].toLowerCase() : "";
 }
 
-// ---------- Client-side Offline Fallback Analyzer ----------
-function analyzeInBrowser(rawEmail, filename) {
+function isReservedDocDomain(domain) {
+  const clean = (domain || "").toLowerCase().replace(/\.$/, "");
+  if (!clean) return true;
+  if (["example.com", "example.org", "example.net", "localhost"].includes(clean)) return true;
+  const tld = clean.split(".").pop();
+  return ["example", "invalid", "test", "localhost", "local"].includes(tld);
+}
+
+// ---------- Web Crypto Real SHA-256 ----------
+async function sha256FromBase64(b64String) {
+  if (!window.crypto || !window.crypto.subtle) return "WebCrypto unavailable (requires HTTPS)";
+  try {
+    const clean = b64String.replace(/\s+/g, "");
+    const binary = atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return "Unable to decode base64 payload";
+  }
+}
+
+// ---------- Live Keyless Browser Enrichment (DoH + RDAP) ----------
+async function fetchJsonWithTimeout(url, timeoutMs = 4500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function dohQueryBrowser(domain, type) {
+  const data = await fetchJsonWithTimeout(
+    `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${encodeURIComponent(type)}`
+  );
+  if (!data || !Array.isArray(data.Answer)) return [];
+  return data.Answer.map((a) => String(a.data || "").replace(/^"|"$/g, "").trim()).filter(Boolean);
+}
+
+async function enrichDomainsInBrowser(domains) {
+  const targets = domains.slice(0, 6);
+  const results = await Promise.all(
+    targets.map(async (domain) => {
+      const org = orgDomain(domain);
+      if (isReservedDocDomain(domain)) {
+        return {
+          domain,
+          org_domain: org,
+          status: "reserved_documentation",
+          note: "RFC 2606 synthetic documentation domain — live DNS/RDAP lookup skipped.",
+          a_records: [],
+          mx_records: [],
+          spf_record: "",
+          dmarc_record: "",
+          registration_date: null,
+          domain_age_days: null,
+          newly_registered: false,
+        };
+      }
+
+      const [aRecs, mxRecs, txtRecs, dmarcRecs, rdap] = await Promise.all([
+        dohQueryBrowser(domain, "A"),
+        dohQueryBrowser(org, "MX"),
+        dohQueryBrowser(org, "TXT"),
+        dohQueryBrowser(`_dmarc.${org}`, "TXT"),
+        fetchJsonWithTimeout(`https://rdap.org/domain/${encodeURIComponent(org)}`),
+      ]);
+
+      const spfRecord = txtRecs.find((r) => /v=spf1/i.test(r)) || "";
+      const dmarcRecord = dmarcRecs.find((r) => /v=dmarc1/i.test(r)) || "";
+
+      let regDate = null;
+      let ageDays = null;
+      let newlyRegistered = false;
+      if (rdap && Array.isArray(rdap.events)) {
+        const regEvent = rdap.events.find((e) =>
+          ["registration", "registered"].includes(String(e.eventAction || "").toLowerCase())
+        );
+        if (regEvent && regEvent.eventDate) {
+          regDate = regEvent.eventDate;
+          const parsed = Date.parse(regDate);
+          if (!Number.isNaN(parsed)) {
+            ageDays = Math.max(0, Math.floor((Date.now() - parsed) / 86400000));
+            newlyRegistered = ageDays <= 30;
+          }
+        }
+      }
+
+      return {
+        domain,
+        org_domain: org,
+        status: "enriched",
+        a_records: aRecs.slice(0, 4),
+        mx_records: mxRecs.slice(0, 4),
+        spf_record: spfRecord,
+        dmarc_record: dmarcRecord,
+        registration_date: regDate,
+        domain_age_days: ageDays,
+        newly_registered: newlyRegistered,
+      };
+    })
+  );
+  return results;
+}
+
+// ---------- Client-side Analyzer ----------
+async function analyzeInBrowser(rawEmail, filename, enableEnrichment) {
   const normalized = rawEmail.replace(/\r\n/g, "\n");
   const splitIdx = normalized.indexOf("\n\n");
   const headerBlock = splitIdx >= 0 ? normalized.slice(0, splitIdx) : normalized;
@@ -206,15 +322,14 @@ function analyzeInBrowser(rawEmail, filename) {
   const rpAligned = !rpDomain || orgDomain(fromDomain) === orgDomain(rpDomain);
   const rtAligned = !rtDomain || orgDomain(fromDomain) === orgDomain(rtDomain);
 
+  // Extract URLs
   const urlMap = new Map();
   const anchorRe = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let anchorMatch;
   while ((anchorMatch = anchorRe.exec(bodyBlock)) !== null) {
     const href = anchorMatch[1].trim();
     const anchorText = anchorMatch[2].replace(/<[^>]+>/g, "").trim();
-    if (/^https?:\/\//i.test(href)) {
-      urlMap.set(href, { href, anchorText });
-    }
+    if (/^https?:\/\//i.test(href)) urlMap.set(href, { href, anchorText });
   }
   const plainUrlRe = /https?:\/\/[^\s<>'"()\[\]]+/gi;
   for (const rawUrl of bodyBlock.match(plainUrlRe) || []) {
@@ -266,18 +381,24 @@ function analyzeInBrowser(rawEmail, filename) {
     });
   }
 
+  // Extract MIME attachments + real Web Crypto SHA-256
   const attachments = [];
-  const attachRe = /filename=["']?([^"'\r\n;]+)["']?/gi;
+  const mimePartRe = /filename=["']?([^"'\r\n;]+)["']?[\s\S]*?(?:Content-Transfer-Encoding:\s*base64[\s\S]*?\n\n([A-Za-z0-9+/=\s]+?)(?:\n--|$))?/gi;
+  const seenAtt = new Set();
   let attMatch;
-  while ((attMatch = attachRe.exec(bodyBlock)) !== null) {
+  while ((attMatch = mimePartRe.exec(bodyBlock)) !== null) {
     const fname = attMatch[1].trim();
+    if (seenAtt.has(fname)) continue;
+    seenAtt.add(fname);
+    const b64Payload = (attMatch[2] || "").trim();
     const parts = fname.toLowerCase().split(".").filter(Boolean);
     const ext = parts.length > 1 ? `.${parts[parts.length - 1]}` : "";
     const hasDouble =
       parts.length >= 3 &&
       ["pdf", "doc", "docx", "xls", "xlsx", "txt"].includes(parts[parts.length - 2]) &&
       ["exe", "scr", "bat", "cmd", "ps1", "js", "vbs", "hta", "lnk", "iso"].includes(parts[parts.length - 1]);
-    attachments.push({ filename: fname, extension: ext, has_double_extension: hasDouble, sha256: "Run Python backend for exact SHA-256" });
+    const sha256 = b64Payload ? await sha256FromBase64(b64Payload) : "Not base64-encoded";
+    attachments.push({ filename: fname, extension: ext, has_double_extension: hasDouble, sha256 });
   }
 
   const ipSet = new Set();
@@ -287,6 +408,7 @@ function analyzeInBrowser(rawEmail, filename) {
   }
   const domainSet = new Set([fromDomain, rpDomain, rtDomain, ...urls.map((u) => u.domain)].filter(Boolean));
 
+  // Heuristics
   const findings = [];
   const mitre = new Map();
   const recs = [];
@@ -325,10 +447,10 @@ function analyzeInBrowser(rawEmail, filename) {
 
   for (const att of attachments) {
     if (att.has_double_extension) {
-      addF("ATT_DOUBLE_EXTENSION", "Attachments", "critical", 35, "Attachment uses deceptive double file extension.", att.filename);
+      addF("ATT_DOUBLE_EXTENSION", "Attachments", "critical", 35, "Attachment uses deceptive double file extension.", `${att.filename} (SHA-256: ${att.sha256.slice(0, 16)}...)`);
       addM("T1566.001", "Spearphishing Attachment", "Initial Access");
       addM("T1036.007", "Masquerading: Double File Extension", "Defense Evasion");
-      recs.push(`Quarantine attachment '${att.filename}' and hunt hash across EDR/SIEM.`);
+      recs.push(`Quarantine attachment '${att.filename}' and hunt SHA-256 hash across EDR/SIEM.`);
     }
   }
 
@@ -343,6 +465,28 @@ function analyzeInBrowser(rawEmail, filename) {
   if (/(overdue invoice|wire transfer|bank details|payment required|remittance)/.test(plainText)) {
     addF("TXT_FINANCIAL_BEC_LURE", "Social Engineering", "medium", 10, "Financial / BEC invoice pressure detected.", "invoice/wire transfer");
   }
+
+  // Optional Live Browser Enrichment (DoH + RDAP)
+  let enrichedDomains = [];
+  let enrichBoost = 0;
+  const enginesActive = ["SOC Pivot Links", "Web Crypto SHA-256"];
+  if (enableEnrichment) {
+    enginesActive.unshift("DNS-over-HTTPS", "RDAP Domain Age");
+    enrichedDomains = await enrichDomainsInBrowser([...domainSet]);
+    for (const d of enrichedDomains) {
+      if (d.status === "enriched") {
+        if (d.newly_registered) {
+          addF("ENRICH_NEWLY_REGISTERED_DOMAIN", "Threat Intel", "high", 20, `Domain '${d.domain}' was newly registered (${d.domain_age_days} days old).`, `RDAP=${d.registration_date}`);
+          enrichBoost += 20;
+        }
+        if (!d.dmarc_record) {
+          addF("ENRICH_MISSING_DMARC_DNS", "Threat Intel", "low", 5, `No live DMARC DNS record found for '${d.org_domain}'.`, `_dmarc.${d.org_domain}`);
+          enrichBoost += 5;
+        }
+      }
+    }
+  }
+  enrichBoost = Math.min(40, enrichBoost);
 
   const heuristicScore = Math.min(100, findings.reduce((acc, f) => acc + f.weight, 0));
 
@@ -368,12 +512,21 @@ function analyzeInBrowser(rawEmail, filename) {
   const mlProb = 1 / (1 + Math.exp(-logOdds));
   const mlScore = Math.round(mlProb * 100);
 
-  let hybrid = Math.round(0.65 * heuristicScore + 0.35 * mlScore);
+  let hybrid = Math.round(0.65 * heuristicScore + 0.35 * mlScore) + enrichBoost;
   if (heuristicScore >= 80) hybrid = Math.max(hybrid, heuristicScore);
-  if (spf === "pass" && dkim === "pass" && dmarc === "pass" && heuristicScore <= 10) hybrid = Math.min(hybrid, 22);
+  if (spf === "pass" && dkim === "pass" && dmarc === "pass" && heuristicScore <= 10 && enrichBoost === 0) hybrid = Math.min(hybrid, 22);
+  hybrid = Math.max(0, Math.min(100, hybrid));
 
   const verdict = hybrid >= 75 ? "CONFIRMED PHISHING" : hybrid >= 50 ? "LIKELY PHISHING" : hybrid >= 25 ? "SUSPICIOUS" : "BENIGN";
   const severity = hybrid >= 75 ? "Critical" : hybrid >= 50 ? "High" : hybrid >= 25 ? "Medium" : "Low";
+
+  let confidence = 62;
+  if (spf !== "none" || dmarc !== "none" || dkim !== "none") confidence += 12;
+  if (plainText.length >= 40) confidence += 6;
+  if (enableEnrichment) confidence += 10;
+  if ((heuristicScore >= 50 && mlScore >= 50) || (heuristicScore <= 20 && mlScore <= 40)) confidence += 8;
+  confidence = Math.max(40, Math.min(99, confidence));
+  const confidenceLabel = confidence >= 80 ? "High" : confidence >= 65 ? "Medium" : "Moderate";
 
   if (hybrid >= 40) {
     recs.push("Block extracted URLs and domains in web proxy, DNS sinkhole, and Secure Email Gateway.");
@@ -388,15 +541,10 @@ function analyzeInBrowser(rawEmail, filename) {
     risk_score: hybrid,
     verdict,
     severity,
-    score_breakdown: { heuristic_score: heuristicScore, ml_score: mlScore },
+    confidence: { score: confidence, label: confidenceLabel },
+    score_breakdown: { heuristic_score: heuristicScore, ml_score: mlScore, enrichment_boost: enrichBoost },
     email_metadata: {
-      subject,
-      from: fromRaw,
-      to: toRaw,
-      date,
-      reply_to: replyToRaw,
-      return_path: returnPathRaw,
-      attachments,
+      subject, from: fromRaw, to: toRaw, date, reply_to: replyToRaw, return_path: returnPathRaw, attachments,
     },
     authentication: {
       spf, dkim, dmarc,
@@ -428,16 +576,28 @@ function analyzeInBrowser(rawEmail, filename) {
       top_phishing_tokens: topPhish.slice(0, 6),
       top_benign_tokens: topBenign.slice(0, 6),
     },
+    enrichment: {
+      enabled: enableEnrichment,
+      engines_active: enginesActive,
+      domains: enrichedDomains,
+      virustotal: [],
+      abuseipdb: [],
+      risk_boost: enrichBoost,
+    },
   };
 }
 
 function buildMarkdownFromReport(r) {
   if (r.markdown_report) return r.markdown_report;
+  const conf = r.confidence || { score: 80, label: "High" };
+  const enrich = r.enrichment || { engines_active: [] };
   const lines = [
     `# SOC Phishing Analysis Report - ${r.source_name}`,
     "",
     `- **Verdict:** ${r.verdict} (${r.severity})`,
     `- **Risk Score:** ${r.risk_score}/100 (Heuristic: ${r.score_breakdown.heuristic_score}, ML: ${r.score_breakdown.ml_score})`,
+    `- **Confidence:** ${conf.score}% (${conf.label})`,
+    `- **Enrichment Engines:** ${(enrich.engines_active || []).join(", ") || "None"}`,
     `- **Subject:** ${r.email_metadata.subject || "N/A"}`,
     `- **From:** ${r.email_metadata.from || "N/A"}`,
     `- **Authentication:** SPF=${r.authentication.spf.toUpperCase()} | DKIM=${r.authentication.dkim.toUpperCase()} | DMARC=${r.authentication.dmarc.toUpperCase()}`,
@@ -449,6 +609,7 @@ function buildMarkdownFromReport(r) {
     ...r.iocs.urls.map((u) => `- URL: \`${u.defanged}\``),
     ...r.iocs.defanged_domains.map((d) => `- Domain: \`${d}\``),
     ...r.iocs.defanged_ips.map((ip) => `- IP: \`${ip}\``),
+    ...(r.iocs.attachment_hashes || []).map((a) => `- Attachment: \`${a.filename}\` (SHA-256: \`${a.sha256}\`)`),
     "",
     "## Containment Recommendations",
     ...r.heuristics.recommendations.map((rec) => `- [ ] ${rec}`),
@@ -457,10 +618,121 @@ function buildMarkdownFromReport(r) {
 }
 
 // ---------- Rendering ----------
+function renderPivotChips(type, value) {
+  const q = encodeURIComponent(value);
+  if (type === "domain") {
+    return `
+      <a class="pivot-link" href="https://www.virustotal.com/gui/domain/${q}" target="_blank" rel="noopener noreferrer" title="Inspect domain on VirusTotal">VT</a>
+      <a class="pivot-link" href="https://urlscan.io/search/#domain:${q}" target="_blank" rel="noopener noreferrer" title="Search domain on URLScan.io">URLScan</a>
+      <a class="pivot-link" href="https://otx.alienvault.com/indicator/domain/${q}" target="_blank" rel="noopener noreferrer" title="Inspect domain on AlienVault OTX">OTX</a>
+    `;
+  }
+  if (type === "ip") {
+    return `
+      <a class="pivot-link" href="https://www.virustotal.com/gui/ip-address/${q}" target="_blank" rel="noopener noreferrer" title="Inspect IP on VirusTotal">VT</a>
+      <a class="pivot-link" href="https://www.abuseipdb.com/check/${q}" target="_blank" rel="noopener noreferrer" title="Check IP reputation on AbuseIPDB">AbuseIPDB</a>
+      <a class="pivot-link" href="https://otx.alienvault.com/indicator/ip/${q}" target="_blank" rel="noopener noreferrer" title="Inspect IP on AlienVault OTX">OTX</a>
+    `;
+  }
+  if (type === "hash") {
+    return `
+      <a class="pivot-link" href="https://www.virustotal.com/gui/file/${q}" target="_blank" rel="noopener noreferrer" title="Inspect SHA-256 hash on VirusTotal">VT</a>
+      <a class="pivot-link" href="https://otx.alienvault.com/indicator/file/${q}" target="_blank" rel="noopener noreferrer" title="Inspect hash on AlienVault OTX">OTX</a>
+    `;
+  }
+  return "";
+}
+
+function renderEnrichment(enrichment) {
+  const statusBadge = document.getElementById("enrichmentStatusBadge");
+  const container = document.getElementById("enrichmentContainer");
+
+  if (!enrichment || !enrichment.enabled) {
+    statusBadge.textContent = "LIVE TI OFF (PIVOT LINKS ONLY)";
+    container.innerHTML = `<p class="muted" style="margin:0">Live DNS-over-HTTPS and RDAP enrichment is disabled. Enable the <strong>Live TI Enrichment</strong> toggle above for real-time SPF/DMARC DNS &amp; domain age telemetry.</p>`;
+    return;
+  }
+
+  statusBadge.textContent = `ACTIVE // ${(enrichment.engines_active || []).join(" · ").toUpperCase()}`;
+  const cards = [];
+
+  for (const d of enrichment.domains || []) {
+    if (d.status === "reserved_documentation") {
+      cards.push(`
+        <div class="enrich-card">
+          <div class="enrich-head">
+            <code>${escapeHtml(d.domain.replace(/\./g, "[.]"))}</code>
+            <span class="enrich-badge muted">RFC 2606 SYNTHETIC</span>
+          </div>
+          <p class="muted" style="margin:0;font-size:0.76rem">${escapeHtml(d.note)}</p>
+        </div>
+      `);
+      continue;
+    }
+
+    const ageBadge = d.newly_registered
+      ? `<span class="enrich-badge danger">NEW (${d.domain_age_days}d)</span>`
+      : d.domain_age_days !== null && d.domain_age_days !== undefined
+      ? `<span class="enrich-badge ok">${d.domain_age_days}d OLD</span>`
+      : `<span class="enrich-badge muted">AGE N/A</span>`;
+
+    cards.push(`
+      <div class="enrich-card">
+        <div class="enrich-head">
+          <code>${escapeHtml(d.domain.replace(/\./g, "[.]"))}</code>
+          ${ageBadge}
+        </div>
+        <dl class="enrich-kv">
+          <dt>A REC</dt><dd>${escapeHtml((d.a_records || []).join(", ") || "None")}</dd>
+          <dt>MX REC</dt><dd>${escapeHtml((d.mx_records || []).slice(0, 2).join(", ") || "None")}</dd>
+          <dt>LIVE SPF</dt><dd>${d.spf_record ? "Published" : "Missing"}</dd>
+          <dt>DMARC</dt><dd>${d.dmarc_record ? escapeHtml(d.dmarc_record.slice(0, 64)) : "Missing"}</dd>
+          <dt>RDAP REG</dt><dd>${escapeHtml(d.registration_date ? d.registration_date.slice(0, 10) : "Unavailable")}</dd>
+        </dl>
+      </div>
+    `);
+  }
+
+  for (const vt of enrichment.virustotal || []) {
+    const cls = vt.malicious > 0 ? "danger" : vt.suspicious > 0 ? "warn" : "ok";
+    cards.push(`
+      <div class="enrich-card">
+        <div class="enrich-head">
+          <code>VT // ${escapeHtml(String(vt.indicator).slice(0, 28))}</code>
+          <span class="enrich-badge ${cls}">${vt.malicious} MALICIOUS</span>
+        </div>
+        <dl class="enrich-kv">
+          <dt>TYPE</dt><dd>${escapeHtml(vt.type)}</dd>
+          <dt>STATS</dt><dd>malicious=${vt.malicious}, suspicious=${vt.suspicious}, harmless=${vt.harmless}</dd>
+        </dl>
+      </div>
+    `);
+  }
+
+  for (const ab of enrichment.abuseipdb || []) {
+    const cls = ab.abuse_confidence_score >= 50 ? "danger" : ab.abuse_confidence_score > 10 ? "warn" : "ok";
+    cards.push(`
+      <div class="enrich-card">
+        <div class="enrich-head">
+          <code>AbuseIPDB // ${escapeHtml(ab.ip.replace(/\./g, "[.]"))}</code>
+          <span class="enrich-badge ${cls}">${ab.abuse_confidence_score}% ABUSE</span>
+        </div>
+        <dl class="enrich-kv">
+          <dt>REPORTS</dt><dd>${ab.total_reports}</dd>
+          <dt>ISP</dt><dd>${escapeHtml(ab.isp || "Unknown")} (${escapeHtml(ab.country_code || "?")})</dd>
+        </dl>
+      </div>
+    `);
+  }
+
+  container.innerHTML = cards.length
+    ? cards.join("")
+    : `<p class="muted" style="margin:0">No external domains, IPs, or hashes eligible for live enrichment.</p>`;
+}
+
 function renderReport(report) {
   state.lastReport = report;
-  const panel = document.getElementById("resultsPanel");
-  panel.classList.remove("hidden");
+  document.getElementById("resultsPanel").classList.remove("hidden");
 
   const score = report.risk_score;
   const color = score >= 75 ? "#f87171" : score >= 50 ? "#fb923c" : score >= 25 ? "#fbbf24" : "#34d399";
@@ -479,12 +751,24 @@ function renderReport(report) {
   verdictEl.style.background = color;
   document.getElementById("severityLabel").textContent = `Severity: ${report.severity}`;
 
+  const conf = report.confidence || { score: 80, label: "High" };
+  document.getElementById("confidenceBadge").textContent = `Confidence: ${conf.score}% (${conf.label})`;
+
   const hScore = report.score_breakdown.heuristic_score;
   const mScore = report.score_breakdown.ml_score;
   document.getElementById("heuristicScoreVal").textContent = `${hScore}/100`;
   document.getElementById("mlScoreVal").textContent = `${mScore}% (${report.ml_prediction.label})`;
   document.getElementById("heuristicBar").style.width = `${hScore}%`;
   document.getElementById("mlBar").style.width = `${mScore}%`;
+
+  // Engine telemetry chips
+  const enrich = report.enrichment || { enabled: false, engines_active: [] };
+  const baseTags = ["HEADERS", "HEURISTICS", "NLP/ML"];
+  const liveTags = (enrich.engines_active || []).map((e) => e.toUpperCase());
+  document.getElementById("activeEnginesStrip").innerHTML = [
+    ...baseTags.map((t) => `<span class="engine-tag">${escapeHtml(t)}</span>`),
+    ...liveTags.map((t) => `<span class="engine-tag live">${escapeHtml(t)}</span>`),
+  ].join("");
 
   const auth = report.authentication;
   const chipClass = (val) => (val === "pass" ? "pass" : val === "fail" ? "fail" : "warn");
@@ -523,7 +807,9 @@ function renderReport(report) {
         .join("")
     : `<tr><td colspan="6" class="muted">No suspicious heuristic signals triggered.</td></tr>`;
 
-  // Click-to-copy IOCs
+  renderEnrichment(enrich);
+
+  // Click-to-copy IOCs + 1-click TI Pivot Links
   const iocs = report.iocs;
   const iocSections = [];
   if (iocs.urls && iocs.urls.length) {
@@ -534,23 +820,31 @@ function renderReport(report) {
             <div><code>${escapeHtml(u.defanged)}</code>${
               u.flags && u.flags.length ? `<span class="ioc-flags">${escapeHtml(u.flags.join(" · "))}</span>` : ""
             }</div>
-            <span class="ioc-copy-tag">COPY</span>
+            <div class="ioc-actions">${u.domain ? renderPivotChips("domain", u.domain) : ""}<span class="ioc-copy-tag">COPY</span></div>
           </li>`
       )
       .join("")}</ul></div>`);
   }
-  if (iocs.defanged_domains && iocs.defanged_domains.length) {
-    iocSections.push(`<div class="ioc-group"><h3>Defanged Domains</h3><ul class="ioc-list">${iocs.defanged_domains
-      .map(
-        (d) => `<li class="ioc-item" data-copy="${escapeHtml(d)}"><code>${escapeHtml(d)}</code><span class="ioc-copy-tag">COPY</span></li>`
-      )
+  if (iocs.domains && iocs.domains.length) {
+    iocSections.push(`<div class="ioc-group"><h3>Defanged Domains</h3><ul class="ioc-list">${iocs.domains
+      .map((rawDom, idx) => {
+        const def = (iocs.defanged_domains && iocs.defanged_domains[idx]) || rawDom.replace(/\./g, "[.]");
+        return `<li class="ioc-item" data-copy="${escapeHtml(def)}">
+          <code>${escapeHtml(def)}</code>
+          <div class="ioc-actions">${renderPivotChips("domain", rawDom)}<span class="ioc-copy-tag">COPY</span></div>
+        </li>`;
+      })
       .join("")}</ul></div>`);
   }
-  if (iocs.defanged_ips && iocs.defanged_ips.length) {
-    iocSections.push(`<div class="ioc-group"><h3>Defanged IPv4</h3><ul class="ioc-list">${iocs.defanged_ips
-      .map(
-        (ip) => `<li class="ioc-item" data-copy="${escapeHtml(ip)}"><code>${escapeHtml(ip)}</code><span class="ioc-copy-tag">COPY</span></li>`
-      )
+  if (iocs.ips && iocs.ips.length) {
+    iocSections.push(`<div class="ioc-group"><h3>Defanged IPv4</h3><ul class="ioc-list">${iocs.ips
+      .map((rawIp, idx) => {
+        const def = (iocs.defanged_ips && iocs.defanged_ips[idx]) || rawIp.replace(/\./g, "[.]");
+        return `<li class="ioc-item" data-copy="${escapeHtml(def)}">
+          <code>${escapeHtml(def)}</code>
+          <div class="ioc-actions">${renderPivotChips("ip", rawIp)}<span class="ioc-copy-tag">COPY</span></div>
+        </li>`;
+      })
       .join("")}</ul></div>`);
   }
   if (iocs.attachment_hashes && iocs.attachment_hashes.length) {
@@ -558,7 +852,7 @@ function renderReport(report) {
       .map(
         (a) => `<li class="ioc-item" data-copy="${escapeHtml(a.sha256)}">
           <div><strong>${escapeHtml(a.filename)}</strong><span class="ioc-flags"><code>${escapeHtml(a.sha256)}</code></span></div>
-          <span class="ioc-copy-tag">COPY</span>
+          <div class="ioc-actions">${/^[a-f0-9]{64}$/i.test(a.sha256) ? renderPivotChips("hash", a.sha256) : ""}<span class="ioc-copy-tag">COPY</span></div>
         </li>`
       )
       .join("")}</ul></div>`);
@@ -566,6 +860,9 @@ function renderReport(report) {
 
   const iocsContainer = document.getElementById("iocsContainer");
   iocsContainer.innerHTML = iocSections.join("") || `<p class="muted">No external IOCs extracted.</p>`;
+  iocsContainer.querySelectorAll(".pivot-link").forEach((link) => {
+    link.addEventListener("click", (e) => e.stopPropagation());
+  });
   iocsContainer.querySelectorAll(".ioc-item[data-copy]").forEach((item) => {
     item.addEventListener("click", () => copyText(item.dataset.copy, "Copied IOC to clipboard"));
   });
@@ -601,28 +898,35 @@ function renderReport(report) {
 async function runAnalysis() {
   const rawEmail = document.getElementById("rawEmailInput").value.trim();
   const statusEl = document.getElementById("statusText");
+  const enableEnrichment = document.getElementById("enrichToggle").checked;
+
   if (!rawEmail) {
     statusEl.textContent = "Paste an email or select a preset first.";
     showToast("Input is empty — choose a preset or drop a .eml file.");
     return;
   }
 
-  statusEl.textContent = "SCANNING...";
+  statusEl.textContent = enableEnrichment ? "SCANNING + ENRICHING..." : "SCANNING...";
   try {
     let report;
     if (state.backendAvailable) {
       const resp = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ raw_email: rawEmail, filename: state.currentFilename }),
+        body: JSON.stringify({
+          raw_email: rawEmail,
+          filename: state.currentFilename,
+          enrich: enableEnrichment,
+        }),
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       report = await resp.json();
     } else {
-      report = analyzeInBrowser(rawEmail, state.currentFilename);
+      report = await analyzeInBrowser(rawEmail, state.currentFilename, enableEnrichment);
     }
     renderReport(report);
-    statusEl.textContent = `VERDICT // ${report.verdict} (${report.risk_score}/100)`;
+    const conf = report.confidence ? ` · ${report.confidence.score}% conf` : "";
+    statusEl.textContent = `VERDICT // ${report.verdict} (${report.risk_score}/100${conf})`;
     showToast(`Scan complete — ${report.verdict} (${report.risk_score}/100)`);
   } catch (err) {
     statusEl.textContent = `ERROR // ${err.message}`;
@@ -669,15 +973,20 @@ async function init() {
   try {
     const resp = await fetch("/api/health", { cache: "no-store" });
     if (resp.ok) {
+      const data = await resp.json();
       state.backendAvailable = true;
-      badge.textContent = "PYTHON + ML ENGINE";
+      state.backendEnrichmentCaps = data.enrichment || null;
+      const extras = [];
+      if (data.enrichment && data.enrichment.virustotal) extras.push("VT");
+      if (data.enrichment && data.enrichment.abuseipdb) extras.push("ABUSEIPDB");
+      badge.textContent = extras.length ? `PYTHON + ML + ${extras.join("/")}` : "PYTHON + ML + DoH/RDAP";
       dot.style.background = "#34d399";
       dot.style.boxShadow = "0 0 10px #34d399";
     } else {
-      badge.textContent = "LOCAL BROWSER ENGINE";
+      badge.textContent = "BROWSER + DoH/RDAP";
     }
   } catch {
-    badge.textContent = "LOCAL BROWSER ENGINE";
+    badge.textContent = "BROWSER + DoH/RDAP";
   }
 
   // Tabs
