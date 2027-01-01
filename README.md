@@ -132,6 +132,7 @@ python -m unittest discover -s tests -v
 ## SOC Documentation & Detection Engineering
 
 - **Playbook:** [docs/methodology.md](docs/methodology.md)
+- **Master Reporting & Escalation Summary:** [docs/reporting-and-escalation-summary.md](docs/reporting-and-escalation-summary.md)
 - **Case Study 01 (Credential Harvesting & Anchor Spoofing):** [docs/case-studies/case-01-credential-harvesting.md](docs/case-studies/case-01-credential-harvesting.md)
 - **Case Study 02 (BEC Invoice & Double-Extension Attachment):** [docs/case-studies/case-02-invoice-attachment-lure.md](docs/case-studies/case-02-invoice-attachment-lure.md)
 - **Case Study 03 (Legitimate Authenticated Baseline):** [docs/case-studies/case-03-benign-baseline.md](docs/case-studies/case-03-benign-baseline.md)
