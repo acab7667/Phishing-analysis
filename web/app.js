@@ -1,7 +1,7 @@
-/* Dual-mode Phishing Analysis Workbench
- * - Connected Mode: talks to Python backend (`python -m phishing_analyzer serve`)
- * - Offline / GitHub Pages Mode: full client-side .eml parser, SPF/DKIM/DMARC
- *   inspector, URL/IOC defanger, heuristic engine, and lightweight NLP scorer.
+/* PHISH//SCAN — Minimalist Futuristic Dual-Mode Workbench
+ * - Connected Mode: talks to Python backend (`phishing-analyzer serve`)
+ * - Standalone Mode: runs full .eml parser, SPF/DKIM/DMARC inspector,
+ *   URL/IOC defanger, heuristic engine & lightweight NLP scorer in-browser.
  */
 
 const BUILTIN_SAMPLES = {
@@ -90,6 +90,7 @@ const state = {
   backendAvailable: false,
   currentFilename: "pasted_email.eml",
   lastReport: null,
+  toastTimer: null,
 };
 
 // ---------- Helpers ----------
@@ -99,6 +100,37 @@ function escapeHtml(value) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function showToast(message) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add("show");
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+}
+
+async function copyText(text, label = "Copied to clipboard") {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(label);
+  } catch {
+    showToast("Clipboard permission unavailable in this browser context.");
+  }
+}
+
+function animateNumber(el, target) {
+  const start = Number(el.textContent) || 0;
+  const duration = 420;
+  const startTime = performance.now();
+  function tick(now) {
+    const progress = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    el.textContent = String(Math.round(start + (target - start) * eased));
+    if (progress < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
 }
 
 function defangUrl(url) {
@@ -137,7 +169,6 @@ function analyzeInBrowser(rawEmail, filename) {
   const headerBlock = splitIdx >= 0 ? normalized.slice(0, splitIdx) : normalized;
   const bodyBlock = splitIdx >= 0 ? normalized.slice(splitIdx + 2) : "";
 
-  // Unfold folded headers
   const unfolded = headerBlock.replace(/\n[ \t]+/g, " ");
   const headers = {};
   for (const line of unfolded.split("\n")) {
@@ -175,7 +206,6 @@ function analyzeInBrowser(rawEmail, filename) {
   const rpAligned = !rpDomain || orgDomain(fromDomain) === orgDomain(rpDomain);
   const rtAligned = !rtDomain || orgDomain(fromDomain) === orgDomain(rtDomain);
 
-  // Extract URLs & anchor mismatches
   const urlMap = new Map();
   const anchorRe = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let anchorMatch;
@@ -236,7 +266,6 @@ function analyzeInBrowser(rawEmail, filename) {
     });
   }
 
-  // Attachments detection from MIME headers
   const attachments = [];
   const attachRe = /filename=["']?([^"'\r\n;]+)["']?/gi;
   let attMatch;
@@ -248,10 +277,9 @@ function analyzeInBrowser(rawEmail, filename) {
       parts.length >= 3 &&
       ["pdf", "doc", "docx", "xls", "xlsx", "txt"].includes(parts[parts.length - 2]) &&
       ["exe", "scr", "bat", "cmd", "ps1", "js", "vbs", "hta", "lnk", "iso"].includes(parts[parts.length - 1]);
-    attachments.push({ filename: fname, extension: ext, has_double_extension: hasDouble, sha256: "(run Python backend for exact SHA-256)" });
+    attachments.push({ filename: fname, extension: ext, has_double_extension: hasDouble, sha256: "Run Python backend for exact SHA-256" });
   }
 
-  // Extract IPs & domains
   const ipSet = new Set();
   const ipMatches = (headerBlock + "\n" + bodyBlock).match(/\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g) || [];
   for (const ip of ipMatches) {
@@ -259,7 +287,6 @@ function analyzeInBrowser(rawEmail, filename) {
   }
   const domainSet = new Set([fromDomain, rpDomain, rtDomain, ...urls.map((u) => u.domain)].filter(Boolean));
 
-  // Heuristics
   const findings = [];
   const mitre = new Map();
   const recs = [];
@@ -267,17 +294,17 @@ function analyzeInBrowser(rawEmail, filename) {
     findings.push({ rule_id, category, severity, weight, description, evidence });
   const addM = (id, name, tactic) => mitre.set(id, { id, name, tactic });
 
-  if (spf === "fail") { addF("AUTH_SPF_FAIL", "Authentication", "high", 20, "SPF validation failed.", "spf=fail"); recs.push("Block/quarantine messages failing SPF."); }
+  if (spf === "fail") { addF("AUTH_SPF_FAIL", "Authentication", "high", 20, "SPF validation failed.", "spf=fail"); recs.push("Block or quarantine messages failing SPF."); }
   else if (spf === "softfail") addF("AUTH_SPF_SOFTFAIL", "Authentication", "medium", 10, "SPF softfail detected.", "spf=softfail");
   if (dkim === "fail") addF("AUTH_DKIM_FAIL", "Authentication", "high", 15, "DKIM signature failed.", "dkim=fail");
   else if (dkim === "none" && !headers["dkim-signature"]) addF("AUTH_DKIM_MISSING", "Authentication", "low", 5, "No DKIM signature present.", "dkim=none");
-  if (dmarc === "fail") { addF("AUTH_DMARC_FAIL", "Authentication", "high", 20, "DMARC policy evaluation failed.", "dmarc=fail"); recs.push("Enforce DMARC quarantine/reject policy."); }
+  if (dmarc === "fail") { addF("AUTH_DMARC_FAIL", "Authentication", "high", 20, "DMARC policy evaluation failed.", "dmarc=fail"); recs.push("Enforce DMARC quarantine/reject policy on gateway."); }
   if (!rpAligned) addF("HDR_RETURN_PATH_MISMATCH", "Header Alignment", "medium", 12, "Return-Path domain differs from From domain.", `${fromDomain} vs ${rpDomain}`);
   if (!rtAligned) { addF("HDR_REPLY_TO_MISMATCH", "Header Alignment", "high", 15, "Reply-To domain differs from From domain.", `${fromDomain} vs ${rtDomain}`); addM("T1566", "Phishing", "Initial Access"); }
 
   const displaySpoof = /microsoft|paypal|apple|maybank|cimb|security|helpdesk/i.test(fromRaw) && (spf !== "pass" || dmarc !== "pass");
   if (displaySpoof) {
-    addF("HDR_DISPLAY_NAME_SPOOF", "Impersonation", "high", 18, "Display name impersonates a trusted brand/team.", fromRaw);
+    addF("HDR_DISPLAY_NAME_SPOOF", "Impersonation", "high", 18, "Display name impersonates a trusted brand or team.", fromRaw);
     addM("T1656", "Impersonation", "Defense Evasion");
   }
 
@@ -287,7 +314,7 @@ function analyzeInBrowser(rawEmail, filename) {
       addM("T1566.002", "Spearphishing Link", "Initial Access");
     }
     if (u.flags.includes("url_shortener")) {
-      addF("URL_SHORTENER", "Links", "medium", 10, "Shortened URL obscures destination.", u.defanged);
+      addF("URL_SHORTENER", "Links", "medium", 10, "Shortened URL obscures final destination.", u.defanged);
       addM("T1566.002", "Spearphishing Link", "Initial Access");
     }
     if (u.flags.includes("insecure_http_credential_link")) {
@@ -301,7 +328,7 @@ function analyzeInBrowser(rawEmail, filename) {
       addF("ATT_DOUBLE_EXTENSION", "Attachments", "critical", 35, "Attachment uses deceptive double file extension.", att.filename);
       addM("T1566.001", "Spearphishing Attachment", "Initial Access");
       addM("T1036.007", "Masquerading: Double File Extension", "Defense Evasion");
-      recs.push(`Quarantine attachment '${att.filename}' and hunt hash in EDR/SIEM.`);
+      recs.push(`Quarantine attachment '${att.filename}' and hunt hash across EDR/SIEM.`);
     }
   }
 
@@ -319,7 +346,6 @@ function analyzeInBrowser(rawEmail, filename) {
 
   const heuristicScore = Math.min(100, findings.reduce((acc, f) => acc + f.weight, 0));
 
-  // Lightweight lexical Naive-Bayes-like probability estimate for offline browser mode
   const phishWeights = {
     urgent: 1.6, suspended: 1.8, verify: 1.5, password: 1.5, locked: 1.4,
     invoice: 1.1, overdue: 1.4, wire: 1.5, immediately: 1.3, deactivation: 1.6,
@@ -350,8 +376,8 @@ function analyzeInBrowser(rawEmail, filename) {
   const severity = hybrid >= 75 ? "Critical" : hybrid >= 50 ? "High" : hybrid >= 25 ? "Medium" : "Low";
 
   if (hybrid >= 40) {
-    recs.push("Block extracted URLs/domains in web proxy, DNS sinkhole, and Secure Email Gateway.");
-    recs.push("Hunt mail logs for additional recipients and reset sessions/credentials for any affected user.");
+    recs.push("Block extracted URLs and domains in web proxy, DNS sinkhole, and Secure Email Gateway.");
+    recs.push("Hunt mail logs for additional recipients and revoke SSO sessions for affected users.");
   } else if (recs.length === 0) {
     recs.push("No critical threats detected; retain standard email hygiene.");
   }
@@ -433,18 +459,21 @@ function buildMarkdownFromReport(r) {
 // ---------- Rendering ----------
 function renderReport(report) {
   state.lastReport = report;
-  document.getElementById("resultsPanel").classList.remove("hidden");
+  const panel = document.getElementById("resultsPanel");
+  panel.classList.remove("hidden");
 
   const score = report.risk_score;
-  const color = score >= 75 ? "#ef4444" : score >= 50 ? "#f97316" : score >= 25 ? "#f59e0b" : "#22c55e";
-  const circumference = 2 * Math.PI * 50;
+  const color = score >= 75 ? "#f87171" : score >= 50 ? "#fb923c" : score >= 25 ? "#fbbf24" : "#34d399";
+  const circumference = 2 * Math.PI * 52;
   const offset = circumference * (1 - score / 100);
 
   const gaugeFill = document.getElementById("gaugeFill");
   gaugeFill.style.stroke = color;
+  gaugeFill.style.filter = `drop-shadow(0 0 10px ${color}66)`;
   gaugeFill.style.strokeDashoffset = String(offset);
 
-  document.getElementById("riskScoreValue").textContent = String(score);
+  animateNumber(document.getElementById("riskScoreValue"), score);
+
   const verdictEl = document.getElementById("verdictBadge");
   verdictEl.textContent = report.verdict;
   verdictEl.style.background = color;
@@ -460,16 +489,16 @@ function renderReport(report) {
   const auth = report.authentication;
   const chipClass = (val) => (val === "pass" ? "pass" : val === "fail" ? "fail" : "warn");
   document.getElementById("authChips").innerHTML = [
-    `<span class="chip ${chipClass(auth.spf)}">SPF: ${escapeHtml(auth.spf.toUpperCase())}</span>`,
-    `<span class="chip ${chipClass(auth.dkim)}">DKIM: ${escapeHtml(auth.dkim.toUpperCase())}</span>`,
-    `<span class="chip ${chipClass(auth.dmarc)}">DMARC: ${escapeHtml(auth.dmarc.toUpperCase())}</span>`,
-    `<span class="chip ${auth.return_path_aligned ? "pass" : "fail"}">Return-Path: ${auth.return_path_aligned ? "ALIGNED" : "MISMATCH"}</span>`,
-    `<span class="chip ${auth.reply_to_aligned ? "pass" : "fail"}">Reply-To: ${auth.reply_to_aligned ? "ALIGNED" : "MISMATCH"}</span>`,
+    `<span class="chip ${chipClass(auth.spf)}">SPF ${escapeHtml(auth.spf.toUpperCase())}</span>`,
+    `<span class="chip ${chipClass(auth.dkim)}">DKIM ${escapeHtml(auth.dkim.toUpperCase())}</span>`,
+    `<span class="chip ${chipClass(auth.dmarc)}">DMARC ${escapeHtml(auth.dmarc.toUpperCase())}</span>`,
+    `<span class="chip ${auth.return_path_aligned ? "pass" : "fail"}">RETURN-PATH ${auth.return_path_aligned ? "ALIGNED" : "MISMATCH"}</span>`,
+    `<span class="chip ${auth.reply_to_aligned ? "pass" : "fail"}">REPLY-TO ${auth.reply_to_aligned ? "ALIGNED" : "MISMATCH"}</span>`,
   ].join("");
 
   const meta = report.email_metadata;
   document.getElementById("metaGrid").innerHTML = `
-    <dt>File</dt><dd><code>${escapeHtml(report.source_name)}</code></dd>
+    <dt>Artifact</dt><dd><code>${escapeHtml(report.source_name)}</code></dd>
     <dt>Subject</dt><dd>${escapeHtml(meta.subject || "—")}</dd>
     <dt>From</dt><dd><code>${escapeHtml(meta.from || "—")}</code></dd>
     <dt>To</dt><dd><code>${escapeHtml(meta.to || "—")}</code></dd>
@@ -486,7 +515,7 @@ function renderReport(report) {
             <td><code>${escapeHtml(f.rule_id)}</code></td>
             <td>${escapeHtml(f.category)}</td>
             <td class="sev-${escapeHtml(f.severity)}">${escapeHtml(f.severity.toUpperCase())}</td>
-            <td>+${f.weight}</td>
+            <td class="mono">+${f.weight}</td>
             <td>${escapeHtml(f.description)}</td>
             <td><code>${escapeHtml(f.evidence || "—")}</code></td>
           </tr>`
@@ -494,47 +523,63 @@ function renderReport(report) {
         .join("")
     : `<tr><td colspan="6" class="muted">No suspicious heuristic signals triggered.</td></tr>`;
 
-  // IOCs
+  // Click-to-copy IOCs
   const iocs = report.iocs;
   const iocSections = [];
   if (iocs.urls && iocs.urls.length) {
     iocSections.push(`<div class="ioc-group"><h3>Defanged URLs (${iocs.urls.length})</h3><ul class="ioc-list">${iocs.urls
       .map(
         (u) =>
-          `<li><code>${escapeHtml(u.defanged)}</code>${
-            u.flags && u.flags.length ? `<br/><small class="muted">Flags: ${escapeHtml(u.flags.join(", "))}</small>` : ""
-          }</li>`
+          `<li class="ioc-item" data-copy="${escapeHtml(u.defanged)}">
+            <div><code>${escapeHtml(u.defanged)}</code>${
+              u.flags && u.flags.length ? `<span class="ioc-flags">${escapeHtml(u.flags.join(" · "))}</span>` : ""
+            }</div>
+            <span class="ioc-copy-tag">COPY</span>
+          </li>`
       )
       .join("")}</ul></div>`);
   }
   if (iocs.defanged_domains && iocs.defanged_domains.length) {
     iocSections.push(`<div class="ioc-group"><h3>Defanged Domains</h3><ul class="ioc-list">${iocs.defanged_domains
-      .map((d) => `<li><code>${escapeHtml(d)}</code></li>`)
+      .map(
+        (d) => `<li class="ioc-item" data-copy="${escapeHtml(d)}"><code>${escapeHtml(d)}</code><span class="ioc-copy-tag">COPY</span></li>`
+      )
       .join("")}</ul></div>`);
   }
   if (iocs.defanged_ips && iocs.defanged_ips.length) {
-    iocSections.push(`<div class="ioc-group"><h3>Defanged IP Addresses</h3><ul class="ioc-list">${iocs.defanged_ips
-      .map((ip) => `<li><code>${escapeHtml(ip)}</code></li>`)
+    iocSections.push(`<div class="ioc-group"><h3>Defanged IPv4</h3><ul class="ioc-list">${iocs.defanged_ips
+      .map(
+        (ip) => `<li class="ioc-item" data-copy="${escapeHtml(ip)}"><code>${escapeHtml(ip)}</code><span class="ioc-copy-tag">COPY</span></li>`
+      )
       .join("")}</ul></div>`);
   }
   if (iocs.attachment_hashes && iocs.attachment_hashes.length) {
-    iocSections.push(`<div class="ioc-group"><h3>Attachments &amp; Hashes</h3><ul class="ioc-list">${iocs.attachment_hashes
-      .map((a) => `<li><strong>${escapeHtml(a.filename)}</strong><br/><small>SHA-256: <code>${escapeHtml(a.sha256)}</code></small></li>`)
+    iocSections.push(`<div class="ioc-group"><h3>Attachments &amp; SHA-256</h3><ul class="ioc-list">${iocs.attachment_hashes
+      .map(
+        (a) => `<li class="ioc-item" data-copy="${escapeHtml(a.sha256)}">
+          <div><strong>${escapeHtml(a.filename)}</strong><span class="ioc-flags"><code>${escapeHtml(a.sha256)}</code></span></div>
+          <span class="ioc-copy-tag">COPY</span>
+        </li>`
+      )
       .join("")}</ul></div>`);
   }
-  document.getElementById("iocsContainer").innerHTML =
-    iocSections.join("") || `<p class="muted">No external IOCs extracted.</p>`;
+
+  const iocsContainer = document.getElementById("iocsContainer");
+  iocsContainer.innerHTML = iocSections.join("") || `<p class="muted">No external IOCs extracted.</p>`;
+  iocsContainer.querySelectorAll(".ioc-item[data-copy]").forEach((item) => {
+    item.addEventListener("click", () => copyText(item.dataset.copy, "Copied IOC to clipboard"));
+  });
 
   // ML tokens
   const pTokens = report.ml_prediction.top_phishing_tokens || [];
   const bTokens = report.ml_prediction.top_benign_tokens || [];
   document.getElementById("mlTokensContainer").innerHTML = `
-    <p class="muted">Model Verdict: <strong>${escapeHtml(report.ml_prediction.label.toUpperCase())}</strong> (${(
+    <p class="muted" style="margin-top:0">Model classification: <strong style="color:var(--text)">${escapeHtml(report.ml_prediction.label.toUpperCase())}</strong> (${(
       report.ml_prediction.phishing_probability * 100
     ).toFixed(1)}% phishing probability)</p>
     <div class="token-tags">
       ${pTokens.map((t) => `<span class="token-tag">+ ${escapeHtml(t.token)} (${t.log_odds_impact})</span>`).join("")}
-      ${bTokens.map((t) => `<span class="token-tag" style="border-color:rgba(34,197,94,0.4);color:#bbf7d0">- ${escapeHtml(t.token)} (${t.log_odds_impact})</span>`).join("")}
+      ${bTokens.map((t) => `<span class="token-tag benign">- ${escapeHtml(t.token)} (${t.log_odds_impact})</span>`).join("")}
     </div>
   `;
 
@@ -542,13 +587,13 @@ function renderReport(report) {
   const mitre = report.heuristics.mitre_techniques || [];
   document.getElementById("mitreContainer").innerHTML = mitre.length
     ? mitre
-        .map((m) => `<span class="mitre-pill"><strong>${escapeHtml(m.id)}</strong> ${escapeHtml(m.name)} (${escapeHtml(m.tactic)})</span>`)
+        .map((m) => `<span class="mitre-pill"><strong>${escapeHtml(m.id)}</strong> ${escapeHtml(m.name)}</span>`)
         .join("")
     : `<span class="muted">No ATT&amp;CK techniques mapped.</span>`;
 
-  // Recommendations
+  // Interactive checklist
   document.getElementById("recsList").innerHTML = (report.heuristics.recommendations || [])
-    .map((rec) => `<li>${escapeHtml(rec)}</li>`)
+    .map((rec) => `<li><label><input type="checkbox" /><span>${escapeHtml(rec)}</span></label></li>`)
     .join("");
 }
 
@@ -557,11 +602,12 @@ async function runAnalysis() {
   const rawEmail = document.getElementById("rawEmailInput").value.trim();
   const statusEl = document.getElementById("statusText");
   if (!rawEmail) {
-    statusEl.textContent = "Please paste an email or select a sample first.";
+    statusEl.textContent = "Paste an email or select a preset first.";
+    showToast("Input is empty — choose a preset or drop a .eml file.");
     return;
   }
 
-  statusEl.textContent = "Analyzing...";
+  statusEl.textContent = "SCANNING...";
   try {
     let report;
     if (state.backendAvailable) {
@@ -576,9 +622,11 @@ async function runAnalysis() {
       report = analyzeInBrowser(rawEmail, state.currentFilename);
     }
     renderReport(report);
-    statusEl.textContent = `Completed (${report.verdict})`;
+    statusEl.textContent = `VERDICT // ${report.verdict} (${report.risk_score}/100)`;
+    showToast(`Scan complete — ${report.verdict} (${report.risk_score}/100)`);
   } catch (err) {
-    statusEl.textContent = `Analysis error: ${err.message}`;
+    statusEl.textContent = `ERROR // ${err.message}`;
+    showToast(`Scan failed: ${err.message}`);
   }
 }
 
@@ -600,7 +648,7 @@ async function loadSample(sampleName, autoRun = false) {
   } else {
     textarea.value = BUILTIN_SAMPLES[sampleName] || "";
   }
-  document.getElementById("statusText").textContent = `Loaded ${sampleName}`;
+  document.getElementById("statusText").textContent = `LOADED // ${sampleName}`;
   if (autoRun) await runAnalysis();
 }
 
@@ -617,29 +665,36 @@ function downloadFile(filename, content, mimeType) {
 // ---------- Init ----------
 async function init() {
   const badge = document.getElementById("engineBadge");
+  const dot = document.getElementById("engineDot");
   try {
     const resp = await fetch("/api/health", { cache: "no-store" });
     if (resp.ok) {
       state.backendAvailable = true;
-      badge.textContent = "Engine: Python Backend + ML";
+      badge.textContent = "PYTHON + ML ENGINE";
+      dot.style.background = "#34d399";
+      dot.style.boxShadow = "0 0 10px #34d399";
     } else {
-      badge.textContent = "Engine: Standalone Browser Mode";
+      badge.textContent = "LOCAL BROWSER ENGINE";
     }
   } catch {
-    badge.textContent = "Engine: Standalone Browser Mode";
+    badge.textContent = "LOCAL BROWSER ENGINE";
   }
 
   // Tabs
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        b.classList.remove("active");
+        b.setAttribute("aria-selected", "false");
+      });
       document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
+      btn.setAttribute("aria-selected", "true");
       document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
     });
   });
 
-  // Sample buttons
+  // Sample presets
   document.querySelectorAll("[data-sample]").forEach((btn) => {
     btn.addEventListener("click", () => loadSample(btn.dataset.sample, true));
   });
@@ -648,6 +703,7 @@ async function init() {
     btn.addEventListener("click", async () => {
       document.querySelector('.tab-btn[data-tab="analyzer"]').click();
       await loadSample(btn.dataset.loadAndAnalyze, true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     });
   });
 
@@ -676,16 +732,25 @@ async function init() {
     handleFile(e.dataTransfer.files[0]);
   });
 
+  // Keyboard shortcut: Ctrl/Cmd + Enter
+  document.getElementById("rawEmailInput").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      runAnalysis();
+    }
+  });
+
   // Primary buttons
   document.getElementById("analyzeBtn").addEventListener("click", runAnalysis);
   document.getElementById("clearBtn").addEventListener("click", () => {
     document.getElementById("rawEmailInput").value = "";
     document.getElementById("resultsPanel").classList.add("hidden");
     document.getElementById("statusText").textContent = "";
+    showToast("Workspace reset");
   });
 
   // Exports
-  document.getElementById("copyIocsBtn").addEventListener("click", async () => {
+  document.getElementById("copyIocsBtn").addEventListener("click", () => {
     if (!state.lastReport) return;
     const i = state.lastReport.iocs;
     const block = [
@@ -698,22 +763,19 @@ async function init() {
       "=== ATTACHMENT HASHES ===",
       ...i.attachment_hashes.map((a) => `${a.filename} | SHA-256: ${a.sha256}`),
     ].join("\n");
-    try {
-      await navigator.clipboard.writeText(block);
-      document.getElementById("statusText").textContent = "Defanged IOCs copied to clipboard!";
-    } catch {
-      document.getElementById("statusText").textContent = "Clipboard access unavailable in this browser context.";
-    }
+    copyText(block, "All defanged IOCs copied");
   });
 
   document.getElementById("downloadJsonBtn").addEventListener("click", () => {
     if (!state.lastReport) return;
     downloadFile(`${state.lastReport.source_name}.report.json`, JSON.stringify(state.lastReport, null, 2), "application/json");
+    showToast("Downloaded JSON report");
   });
 
   document.getElementById("downloadMdBtn").addEventListener("click", () => {
     if (!state.lastReport) return;
     downloadFile(`${state.lastReport.source_name}.report.md`, buildMarkdownFromReport(state.lastReport), "text/markdown");
+    showToast("Downloaded SOC Markdown report");
   });
 }
 

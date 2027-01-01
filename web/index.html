@@ -3,118 +3,192 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Phishing Analysis Workbench &mdash; SOC Email Triage &amp; ML Classifier</title>
+  <title>PHISH//SCAN &mdash; Minimalist SOC Email Analysis Workbench</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="shield" aria-hidden="true">&#9670;</span>
-      <div>
-        <h1>Phishing Analysis Workbench</h1>
-        <p class="subtitle">Defensive .EML Inspector &bull; SPF/DKIM/DMARC &bull; IOC Defanger &bull; NLP/ML Triage</p>
+  <!-- Ambient Background Matrix -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="glow glow-cyan"></div>
+    <div class="glow glow-indigo"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <!-- Floating Glass Header -->
+  <header class="topbar-shell">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>PHISH<span class="accent">//</span>SCAN</h1>
+          <span class="brand-sub">Defensive Email Triage &amp; ML Telemetry</span>
+        </div>
       </div>
-    </div>
-    <div class="topbar-right">
-      <span id="engineBadge" class="engine-badge">Checking engine...</span>
-      <nav class="tabs" role="tablist">
-        <button class="tab-btn active" data-tab="analyzer" role="tab" aria-selected="true">Email Analyzer</button>
-        <button class="tab-btn" data-tab="cases" role="tab" aria-selected="false">SOC Case Studies</button>
-        <button class="tab-btn" data-tab="methodology" role="tab" aria-selected="false">Triage Playbook</button>
+
+      <nav class="nav-pills" role="tablist" aria-label="Workspace Sections">
+        <button class="tab-btn active" data-tab="analyzer" role="tab" aria-selected="true">Analyzer</button>
+        <button class="tab-btn" data-tab="cases" role="tab" aria-selected="false">Case Studies</button>
+        <button class="tab-btn" data-tab="methodology" role="tab" aria-selected="false">Playbook</button>
       </nav>
+
+      <div class="telemetry-pill" title="Active analysis runtime">
+        <span id="engineDot" class="pulse-dot"></span>
+        <span id="engineBadge">Initializing...</span>
+      </div>
     </div>
   </header>
 
-  <main class="container">
+  <main class="workspace">
     <!-- TAB 1: ANALYZER -->
     <section id="tab-analyzer" class="tab-panel active">
-      <div class="grid-input">
-        <div class="card">
-          <div class="card-header">
-            <h2>1. Load Email Sample or Upload <code>.eml</code></h2>
-            <div class="sample-pills">
-              <button class="btn-chip" data-sample="sample_01_credential_harvest.eml">Sample 1: Credential Phish</button>
-              <button class="btn-chip" data-sample="sample_02_malicious_invoice_attachment.eml">Sample 2: Invoice Attachment</button>
-              <button class="btn-chip" data-sample="sample_03_legitimate_newsletter.eml">Sample 3: Benign Baseline</button>
-            </div>
+      <!-- Minimalist Input Stage -->
+      <section class="glass-card input-stage">
+        <div class="stage-header">
+          <div>
+            <span class="eyebrow">01 / INGESTION</span>
+            <h2>Inspect Raw Email or <code>.eml</code> Artifact</h2>
           </div>
-
-          <div id="dropZone" class="drop-zone">
-            <input type="file" id="fileInput" accept=".eml,.txt,message/rfc822" hidden />
-            <p><strong>Drop an <code>.eml</code> file here</strong> or <button type="button" id="browseBtn" class="link-btn">browse local file</button></p>
-            <small>All analysis runs locally (Python backend or in-browser fallback). No external uploads.</small>
-          </div>
-
-          <label class="field-label" for="rawEmailInput">Raw RFC 5322 Email (<code>.eml</code> headers + body)</label>
-          <textarea id="rawEmailInput" rows="11" spellcheck="false" placeholder="Paste full raw email headers and body here, or click a synthetic sample above..."></textarea>
-
-          <div class="actions-row">
-            <button id="analyzeBtn" class="btn-primary">Analyze Email</button>
-            <button id="clearBtn" class="btn-ghost">Clear</button>
-            <span id="statusText" class="status-text"></span>
+          <div class="preset-group" aria-label="Synthetic Samples">
+            <span class="preset-label">Presets</span>
+            <button class="preset-btn" data-sample="sample_01_credential_harvest.eml">
+              <span class="dot red"></span>Credential Phish
+            </button>
+            <button class="preset-btn" data-sample="sample_02_malicious_invoice_attachment.eml">
+              <span class="dot orange"></span>Invoice Payload
+            </button>
+            <button class="preset-btn" data-sample="sample_03_legitimate_newsletter.eml">
+              <span class="dot green"></span>Benign Baseline
+            </button>
           </div>
         </div>
-      </div>
 
-      <!-- RESULTS -->
-      <div id="resultsPanel" class="results hidden">
-        <div class="summary-grid">
-          <!-- Risk Gauge Card -->
-          <div class="card score-card">
-            <div class="gauge-wrap">
-              <svg viewBox="0 0 120 120" class="gauge">
-                <circle cx="60" cy="60" r="50" class="gauge-bg"></circle>
-                <circle cx="60" cy="60" r="50" id="gaugeFill" class="gauge-fill"></circle>
+        <div id="dropZone" class="drop-hud">
+          <span class="corner tl" aria-hidden="true"></span>
+          <span class="corner tr" aria-hidden="true"></span>
+          <span class="corner bl" aria-hidden="true"></span>
+          <span class="corner br" aria-hidden="true"></span>
+          <input type="file" id="fileInput" accept=".eml,.txt,message/rfc822" hidden />
+          <div class="drop-inner">
+            <div class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
               </svg>
-              <div class="gauge-center">
-                <span id="riskScoreValue" class="score-num">0</span>
-                <span class="score-max">/100</span>
-              </div>
             </div>
-            <div class="verdict-block">
-              <span id="verdictBadge" class="verdict-badge">BENIGN</span>
-              <p id="severityLabel" class="muted">Severity: Low</p>
-              <div class="breakdown-bars">
-                <div class="bar-row">
-                  <span>Heuristic Rules</span>
-                  <strong id="heuristicScoreVal">0/100</strong>
-                </div>
-                <div class="progress"><div id="heuristicBar" class="progress-fill cyan"></div></div>
-                <div class="bar-row">
-                  <span>NLP / ML Classifier</span>
-                  <strong id="mlScoreVal">0%</strong>
-                </div>
-                <div class="progress"><div id="mlBar" class="progress-fill purple"></div></div>
-              </div>
+            <div>
+              <p class="drop-title">Drop an <code>.eml</code> artifact here or <button type="button" id="browseBtn" class="inline-action">select local file</button></p>
+              <p class="drop-sub">Zero external uploads &mdash; static header, IOC &amp; NLP telemetry runs strictly locally.</p>
             </div>
-          </div>
-
-          <!-- Metadata & Auth Card -->
-          <div class="card">
-            <div class="card-header">
-              <h2>Header &amp; Authentication Inspection</h2>
-              <div class="export-btns">
-                <button id="copyIocsBtn" class="btn-chip">Copy Defanged IOCs</button>
-                <button id="downloadMdBtn" class="btn-chip">Download SOC .md</button>
-                <button id="downloadJsonBtn" class="btn-chip">Download .json</button>
-              </div>
-            </div>
-            <div class="auth-chips" id="authChips"></div>
-            <dl class="meta-grid" id="metaGrid"></dl>
           </div>
         </div>
 
-        <!-- Findings Table -->
-        <div class="card">
-          <h2>Detection Findings (<span id="findingsCount">0</span>)</h2>
-          <div class="table-wrap">
-            <table>
+        <div class="editor-wrap">
+          <div class="editor-bar">
+            <label for="rawEmailInput" class="mono-label">RAW RFC 5322 STREAM</label>
+            <span class="kbd-hint">Ctrl + Enter to scan</span>
+          </div>
+          <textarea id="rawEmailInput" rows="9" spellcheck="false" placeholder="Paste raw email headers + MIME body here, or choose a synthetic preset above..."></textarea>
+        </div>
+
+        <div class="action-bar">
+          <div class="action-left">
+            <button id="analyzeBtn" class="btn-cyber">
+              <span class="btn-glow" aria-hidden="true"></span>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <span>Run Triage Scan</span>
+            </button>
+            <button id="clearBtn" class="btn-subtle">Reset</button>
+          </div>
+          <span id="statusText" class="status-readout"></span>
+        </div>
+      </section>
+
+      <!-- RESULTS DASHBOARD -->
+      <div id="resultsPanel" class="results hidden">
+        <!-- Bento Row 1: Risk HUD + Header Auth -->
+        <div class="bento-top">
+          <article class="glass-card hud-card">
+            <span class="eyebrow">02 / COMPOSITE RISK</span>
+            <div class="hud-ring-wrap">
+              <svg viewBox="0 0 140 140" class="hud-svg" aria-hidden="true">
+                <circle cx="70" cy="70" r="62" class="ring-ticks"></circle>
+                <circle cx="70" cy="70" r="52" class="ring-track"></circle>
+                <circle cx="70" cy="70" r="52" id="gaugeFill" class="ring-arc"></circle>
+              </svg>
+              <div class="hud-readout">
+                <span id="riskScoreValue" class="hud-score">0</span>
+                <span class="hud-unit">RISK INDEX</span>
+              </div>
+            </div>
+
+            <div class="verdict-stack">
+              <span id="verdictBadge" class="verdict-pill">BENIGN</span>
+              <span id="severityLabel" class="severity-text">Severity: Low</span>
+            </div>
+
+            <div class="dual-meters">
+              <div class="meter">
+                <div class="meter-head">
+                  <span>Heuristic Engine</span>
+                  <strong id="heuristicScoreVal" class="mono">0/100</strong>
+                </div>
+                <div class="meter-track"><div id="heuristicBar" class="meter-fill cyan"></div></div>
+              </div>
+              <div class="meter">
+                <div class="meter-head">
+                  <span>NLP / ML Classifier</span>
+                  <strong id="mlScoreVal" class="mono">0%</strong>
+                </div>
+                <div class="meter-track"><div id="mlBar" class="meter-fill indigo"></div></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="glass-card meta-card">
+            <div class="card-top">
+              <div>
+                <span class="eyebrow">03 / AUTHENTICATION &amp; HEADERS</span>
+                <h2>Sender Alignment Telemetry</h2>
+              </div>
+              <div class="export-bar">
+                <button id="copyIocsBtn" class="btn-icon-chip" title="Copy all defanged IOCs">Copy IOCs</button>
+                <button id="downloadMdBtn" class="btn-icon-chip" title="Export Markdown SOC report">SOC .md</button>
+                <button id="downloadJsonBtn" class="btn-icon-chip" title="Export JSON payload">.json</button>
+              </div>
+            </div>
+
+            <div class="auth-strip" id="authChips"></div>
+            <dl class="meta-table" id="metaGrid"></dl>
+          </article>
+        </div>
+
+        <!-- Bento Row 2: Findings -->
+        <article class="glass-card">
+          <div class="card-top">
+            <div>
+              <span class="eyebrow">04 / RULE SIGNALS</span>
+              <h2>Detection Findings <span id="findingsCount" class="count-pill">0</span></h2>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="cyber-table">
               <thead>
                 <tr>
-                  <th>Rule ID</th>
+                  <th>Rule</th>
                   <th>Category</th>
                   <th>Severity</th>
-                  <th>Weight</th>
+                  <th>Impact</th>
                   <th>Description</th>
                   <th>Evidence</th>
                 </tr>
@@ -122,98 +196,137 @@
               <tbody id="findingsBody"></tbody>
             </table>
           </div>
-        </div>
+        </article>
 
-        <!-- IOCs & ML/MITRE Grid -->
-        <div class="two-col">
-          <div class="card">
-            <h2>Defanged Indicators of Compromise (IOCs)</h2>
+        <!-- Bento Row 3: Defanged IOCs + ML / MITRE / Containment -->
+        <div class="bento-split">
+          <article class="glass-card">
+            <span class="eyebrow">05 / INDICATORS OF COMPROMISE</span>
+            <h2>Defanged IOC Vault</h2>
+            <p class="hint-line">All links, domains &amp; IPs are neutralized for safe SOC sharing. Click any item to copy.</p>
             <div id="iocsContainer"></div>
-          </div>
+          </article>
 
-          <div class="card">
-            <h2>NLP/ML Feature Signals &amp; MITRE ATT&amp;CK</h2>
+          <article class="glass-card">
+            <span class="eyebrow">06 / INTELLIGENCE &amp; RESPONSE</span>
+            <h2>NLP Signals &amp; MITRE ATT&amp;CK</h2>
             <div id="mlTokensContainer"></div>
-            <h3 class="subhead">MITRE ATT&amp;CK Mapping</h3>
-            <div id="mitreContainer" class="mitre-list"></div>
-            <h3 class="subhead">SOC Containment Checklist</h3>
-            <ul id="recsList" class="checklist"></ul>
-          </div>
+
+            <div class="section-divider"></div>
+            <h3 class="mini-head">MITRE ATT&amp;CK Techniques</h3>
+            <div id="mitreContainer" class="mitre-wrap"></div>
+
+            <div class="section-divider"></div>
+            <h3 class="mini-head">Interactive Containment Checklist</h3>
+            <ul id="recsList" class="interactive-checklist"></ul>
+          </article>
         </div>
       </div>
     </section>
 
     <!-- TAB 2: CASE STUDIES -->
     <section id="tab-cases" class="tab-panel">
-      <div class="card">
-        <h2>Blue Team / SOC Phishing Case Studies</h2>
-        <p class="muted">Synthetic, RFC 2606 / RFC 5737 safe educational case studies included in <code>docs/case-studies/</code>. Click any case to load its corresponding <code>.eml</code> into the live analyzer.</p>
-        <div class="case-grid">
-          <article class="case-card">
-            <span class="pill critical">Critical &bull; Credential Harvesting</span>
-            <h3>Case 01: Urgent Account Verification &amp; Anchor Spoofing</h3>
-            <p>Demonstrates SPF/DMARC failure, display-name impersonation, mismatched <code>Reply-To</code>, and deceptive HTML anchor text masking a lookalike credential-harvesting URL (<code>hxxps[:]//secure-login-verify[.]example</code>).</p>
-            <ul>
-              <li><strong>MITRE ATT&amp;CK:</strong> <code>T1566.002</code>, <code>T1656</code>, <code>T1598</code></li>
-              <li><strong>Key Lesson:</strong> Always inspect raw <code>href</code> targets vs visible text and verify organizational domain alignment.</li>
-            </ul>
-            <button class="btn-primary btn-sm" data-load-and-analyze="sample_01_credential_harvest.eml">Run Live Triage on Sample 1</button>
-          </article>
+      <div class="panel-intro">
+        <span class="eyebrow">SOC ARCHIVE</span>
+        <h2>Blue Team Phishing Case Studies</h2>
+        <p>Safe, RFC 2606 / RFC 5737 educational investigations documented in <code>docs/case-studies/</code>. Launch live triage on any case directly in the workbench.</p>
+      </div>
 
-          <article class="case-card">
-            <span class="pill high">Critical &bull; Malicious Attachment / BEC</span>
-            <h3>Case 02: Overdue Invoice with Double-Extension Attachment</h3>
-            <p>Demonstrates Business Email Compromise (BEC) invoice urgency paired with a simulated double-extension executable attachment (<code>INV-2027-0842.pdf.exe</code>) and missing DKIM signature.</p>
-            <ul>
-              <li><strong>MITRE ATT&amp;CK:</strong> <code>T1566.001</code>, <code>T1036.007</code></li>
-              <li><strong>Key Lesson:</strong> Never open attachments on production hosts; compute SHA-256 hashes and block double extensions at the SEG.</li>
-            </ul>
-            <button class="btn-primary btn-sm" data-load-and-analyze="sample_02_malicious_invoice_attachment.eml">Run Live Triage on Sample 2</button>
-          </article>
+      <div class="bento-three">
+        <article class="glass-card case-item">
+          <div>
+            <div class="case-top">
+              <span class="sev-badge critical">CRITICAL</span>
+              <span class="mono muted-sm">CASE // 01</span>
+            </div>
+            <h3>Credential Harvesting &amp; Anchor Spoofing</h3>
+            <p class="case-desc">SPF &amp; DMARC failure paired with Microsoft display-name impersonation, unaligned <code>Reply-To</code>, and deceptive HTML anchor text masking <code>hxxp[:]//secure-login-verify[.]example</code>.</p>
+            <div class="case-tags">
+              <span>T1566.002</span><span>T1656</span><span>T1598</span>
+            </div>
+          </div>
+          <button class="btn-cyber btn-full" data-load-and-analyze="sample_01_credential_harvest.eml">
+            <span>Inspect Sample 01</span>
+          </button>
+        </article>
 
-          <article class="case-card">
-            <span class="pill low">Low &bull; Benign Baseline</span>
-            <h3>Case 03: Authenticated Corporate Engineering Newsletter</h3>
-            <p>Baseline comparison showing properly aligned <code>From</code>/<code>Return-Path</code> domains, passing SPF/DKIM/DMARC controls, HTTPS links matching the sender organization, and neutral informational tone.</p>
-            <ul>
-              <li><strong>MITRE ATT&amp;CK:</strong> None (No malicious indicators)</li>
-              <li><strong>Key Lesson:</strong> Comparing against clean baselines helps SOC analysts reduce alert fatigue and false positives.</li>
-            </ul>
-            <button class="btn-primary btn-sm" data-load-and-analyze="sample_03_legitimate_newsletter.eml">Run Live Triage on Sample 3</button>
-          </article>
-        </div>
+        <article class="glass-card case-item">
+          <div>
+            <div class="case-top">
+              <span class="sev-badge high">CRITICAL</span>
+              <span class="mono muted-sm">CASE // 02</span>
+            </div>
+            <h3>BEC Overdue Invoice &amp; Double Extension</h3>
+            <p class="case-desc">Urgent finance wire-transfer lure with missing DKIM, shortened URL, and simulated double-extension attachment (<code>INV-2027-0842.pdf.exe</code>).</p>
+            <div class="case-tags">
+              <span>T1566.001</span><span>T1036.007</span><span>T1204.002</span>
+            </div>
+          </div>
+          <button class="btn-cyber btn-full" data-load-and-analyze="sample_02_malicious_invoice_attachment.eml">
+            <span>Inspect Sample 02</span>
+          </button>
+        </article>
+
+        <article class="glass-card case-item">
+          <div>
+            <div class="case-top">
+              <span class="sev-badge low">BENIGN</span>
+              <span class="mono muted-sm">CASE // 03</span>
+            </div>
+            <h3>Authenticated Engineering Baseline</h3>
+            <p class="case-desc">Clean reference sample demonstrating full SPF/DKIM/DMARC pass, strict organizational domain alignment, HTTPS links, and neutral tone to calibrate false positives.</p>
+            <div class="case-tags">
+              <span>BASELINE</span><span>LOW RISK</span>
+            </div>
+          </div>
+          <button class="btn-subtle btn-full" data-load-and-analyze="sample_03_legitimate_newsletter.eml">
+            <span>Inspect Sample 03</span>
+          </button>
+        </article>
       </div>
     </section>
 
     <!-- TAB 3: PLAYBOOK -->
     <section id="tab-methodology" class="tab-panel">
-      <div class="card">
-        <h2>SOC Phishing Triage &amp; Analysis Playbook</h2>
-        <div class="playbook-steps">
-          <div class="step-box">
-            <h3>Step 1 &mdash; Safe Acquisition &amp; Isolation</h3>
-            <p>Export the suspected message as raw <code>.eml</code> (preserving full SMTP headers). Never click embedded links or execute attachments outside a detonated sandbox.</p>
-          </div>
-          <div class="step-box">
-            <h3>Step 2 &mdash; Header &amp; Authentication Verification</h3>
-            <p>Inspect <code>Authentication-Results</code> for SPF, DKIM, and DMARC verdicts. Compare <code>From</code>, <code>Return-Path</code>, and <code>Reply-To</code> organizational domains and trace <code>Received</code> hops bottom-to-top.</p>
-          </div>
-          <div class="step-box">
-            <h3>Step 3 &mdash; Link, Body &amp; Attachment Extraction</h3>
-            <p>Compare HTML <code>&lt;a href&gt;</code> targets against visible text, flag punycode/IP/shortener URLs, compute SHA-256 attachment hashes, and defang all IOCs (<code>hxxps[:]//</code>, <code>[.]</code>) before sharing.</p>
-          </div>
-          <div class="step-box">
-            <h3>Step 4 &mdash; Containment, Hunting &amp; Detection</h3>
-            <p>Purge matching emails across mailboxes, block IOCs in SEG/DNS/Proxy/EDR, revoke compromised sessions if clicked, and codify new YARA / Sigma rules for recurring campaigns.</p>
-          </div>
-        </div>
+      <div class="panel-intro">
+        <span class="eyebrow">METHODOLOGY</span>
+        <h2>SOC Phishing Triage Playbook</h2>
+        <p>Standard 4-phase defensive workflow codified in <code>docs/methodology.md</code> alongside YARA and Sigma detection rules.</p>
+      </div>
+
+      <div class="playbook-grid">
+        <article class="glass-card play-step">
+          <span class="step-num">01</span>
+          <h3>Safe Acquisition</h3>
+          <p>Export suspect messages as raw RFC 5322 <code>.eml</code> to preserve SMTP telemetry. Never open links or payloads on production endpoints.</p>
+        </article>
+        <article class="glass-card play-step">
+          <span class="step-num">02</span>
+          <h3>Header &amp; Auth Audit</h3>
+          <p>Validate <code>SPF</code>, <code>DKIM</code>, and <code>DMARC</code> in <code>Authentication-Results</code>, verify organizational alignment, and trace <code>Received</code> hops bottom-to-top.</p>
+        </article>
+        <article class="glass-card play-step">
+          <span class="step-num">03</span>
+          <h3>Static IOC &amp; NLP Triage</h3>
+          <p>Compare HTML <code>href</code> targets vs visible text, hash attachments (<code>SHA-256</code>), evaluate NLP social-engineering signals, and defang all IOCs.</p>
+        </article>
+        <article class="glass-card play-step">
+          <span class="step-num">04</span>
+          <h3>Containment &amp; Hunting</h3>
+          <p>Purge matching emails across mailboxes, sinkhole domains, revoke compromised SSO sessions, and deploy updated YARA / Sigma detections.</p>
+        </article>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <p>Phishing Analysis Toolkit &mdash; Built strictly for authorized Blue Team defense, SOC training, and educational research.</p>
+    <span>PHISH//SCAN &mdash; Defensive Cybersecurity &amp; Blue Team Education</span>
+    <span class="sep">&bull;</span>
+    <span>Local-First Zero-Telemetry Architecture</span>
   </footer>
+
+  <!-- Floating Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="app.js"></script>
 </body>
