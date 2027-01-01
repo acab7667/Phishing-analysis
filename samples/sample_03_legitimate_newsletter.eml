@@ -1,0 +1,22 @@
+From: "Acme Engineering Digest" <newsletter@acme-corp.example>
+To: developer@company.example
+Return-Path: <newsletter@acme-corp.example>
+Subject: Weekly Engineering Digest: Release v4.2 Notes & Upcoming Architecture Sync
+Date: Fri, 01 Jan 2027 08:00:00 +0000
+Message-ID: <20270101080000.digest@acme-corp.example>
+DKIM-Signature: v=1; a=rsa-sha256; d=acme-corp.example; s=s1; bh=demoHash==; b=demoSig==
+Received: from mail.acme-corp.example (192.0.2.15) by mx.company.example; Fri, 01 Jan 2027 08:00:02 +0000
+Authentication-Results: mx.company.example; spf=pass smtp.mailfrom=acme-corp.example; dkim=pass header.d=acme-corp.example; dmarc=pass header.from=acme-corp.example
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Hi Team,
+
+Here is our weekly engineering roundup covering the v4.2 deployment notes,
+performance benchmarks, and next Tuesday's architecture review agenda.
+
+Read the changelog and meeting minutes on our documentation site:
+https://docs.acme-corp.example/releases/v4-2
+
+Best regards,
+Acme Engineering Team

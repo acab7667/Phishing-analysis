@@ -1,0 +1,3 @@
+# Zero external runtime dependencies!
+# The entire analyzer, TF-IDF + Multinomial Naive Bayes classifier, CLI, and Web UI server
+# run natively on the Python 3.9+ standard library.

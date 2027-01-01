@@ -1,0 +1,33 @@
+From: "Accounts Payable Billing" <billing@vendor-settlements.example>
+To: finance-team@company.example
+Reply-To: remittance-update@fast-wire-desk.example
+Return-Path: <mailer@vendor-settlements.example>
+Subject: Final Notice: Overdue Invoice #INV-2027-0842 - Payment Required Immediately
+Date: Fri, 01 Jan 2027 10:42:10 +0000
+Message-ID: <20270101104210.4419@vendor-settlements.example>
+X-Originating-IP: [198.51.100.42]
+Received: from relay.vendor-settlements.example (198.51.100.42) by mx.company.example; Fri, 01 Jan 2027 10:42:14 +0000
+Authentication-Results: mx.company.example; spf=softfail smtp.mailfrom=vendor-settlements.example; dkim=none; dmarc=fail header.from=vendor-settlements.example
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BOUNDARY-INV-842"
+
+--BOUNDARY-INV-842
+Content-Type: text/plain; charset="utf-8"
+
+Dear Customer,
+
+This is your final notice regarding overdue invoice #INV-2027-0842.
+Please open the attached updated invoice and process the wire transfer to our updated bank details immediately to avoid service suspension.
+
+Backup remittance portal: https://bit.ly/3exampleInvoiceVerify
+
+Thank you,
+Accounts Payable
+
+--BOUNDARY-INV-842
+Content-Type: application/octet-stream; name="INV-2027-0842.pdf.exe"
+Content-Disposition: attachment; filename="INV-2027-0842.pdf.exe"
+Content-Transfer-Encoding: base64
+
+U0FGRV9FRFVDQVRJT05BTF9QTEFDRUhPTERFUl9OT1RfRVhFQ1VUQUJMRQ==
+--BOUNDARY-INV-842--
