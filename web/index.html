@@ -239,6 +239,67 @@
             <ul id="recsList" class="interactive-checklist"></ul>
           </article>
         </div>
+
+        <!-- Bento Row 4: Higher Management Update, Escalation & Ticketing Remark -->
+        <article class="glass-card comms-card">
+          <div class="card-top">
+            <div>
+              <span class="eyebrow">08 / REPORTING &amp; ESCALATION</span>
+              <h2>Higher Management Update, Escalation &amp; Ticketing Remark</h2>
+            </div>
+            <div class="export-bar">
+              <button id="copyBriefBtn" class="btn-cyber btn-compact">Copy Active Brief</button>
+              <button id="downloadBriefBtn" class="btn-icon-chip" title="Download all 3 templates as .txt">Export .txt</button>
+            </div>
+          </div>
+
+          <div class="comms-controls">
+            <div class="ctrl-field">
+              <label for="ticketIdInput">Ticket / Case ID</label>
+              <input type="text" id="ticketIdInput" placeholder="INC-2027-0104" />
+            </div>
+            <div class="ctrl-field">
+              <label for="analystNameInput">Analyst / Tier</label>
+              <input type="text" id="analystNameInput" value="SOC Tier 1 Analyst" placeholder="Your name or SOC Tier" />
+            </div>
+            <div class="ctrl-field">
+              <label for="incidentStatusSelect">Disposition / Status</label>
+              <select id="incidentStatusSelect">
+                <option value="under_investigation">Under Investigation</option>
+                <option value="contained">Contained &amp; Blocked</option>
+                <option value="escalated_clicked">User Interacted — Escalated</option>
+                <option value="false_positive">False Positive / Benign</option>
+              </select>
+            </div>
+            <div class="ctrl-field">
+              <label for="briefLangSelect">Language</label>
+              <select id="briefLangSelect">
+                <option value="bm">Bahasa Melayu</option>
+                <option value="en">English</option>
+                <option value="bi">Bilingual (BM / EN)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ctrl-field" style="margin-bottom:0.9rem">
+            <label for="analystRemarksInput">Additional Investigation Remarks (optional &mdash; auto-inserted into summary)</label>
+            <input type="text" id="analystRemarksInput" placeholder="e.g., 2 recipients found in mail logs; emails purged and sender domain blocked on SEG." />
+          </div>
+
+          <div class="brief-tabs" role="tablist" aria-label="Brief Templates">
+            <button type="button" class="brief-tab active" data-brief="management" role="tab" aria-selected="true">Higher Management Update</button>
+            <button type="button" class="brief-tab" data-brief="escalation" role="tab" aria-selected="false">Escalation Notice (IR / Tier 2)</button>
+            <button type="button" class="brief-tab" data-brief="ticket" role="tab" aria-selected="false">Ticketing System Remark</button>
+          </div>
+
+          <div class="editor-wrap">
+            <div class="editor-bar">
+              <span id="briefModeLabel" class="mono-label">HIGHER MANAGEMENT UPDATE &mdash; READY TO SEND</span>
+              <span class="kbd-hint">Editable before copy</span>
+            </div>
+            <textarea id="briefOutput" rows="13" spellcheck="false"></textarea>
+          </div>
+        </article>
       </div>
     </section>
 

@@ -10,7 +10,7 @@ from typing import List, Optional
 
 from .analyzer import DEFAULT_DATASET_PATH, DEFAULT_MODEL_PATH, PhishingAnalyzer
 from .ml_classifier import evaluate_model, load_dataset_csv
-from .reporter import format_html, format_json, format_markdown, format_terminal
+from .reporter import format_escalation_brief, format_html, format_json, format_markdown, format_terminal
 from .server import run_server
 
 
@@ -21,6 +21,8 @@ def _render_report(report, fmt: str) -> str:
         return format_markdown(report)
     if fmt == "html":
         return format_html(report)
+    if fmt == "escalation":
+        return format_escalation_brief(report)
     return format_terminal(report)
 
 
@@ -121,7 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_analyze.add_argument("file", help="Path to the .eml file.")
     p_analyze.add_argument(
         "-f", "--format",
-        choices=["terminal", "json", "markdown", "html"],
+        choices=["terminal", "json", "markdown", "html", "escalation"],
         default="terminal",
         help="Output report format (default: terminal).",
     )

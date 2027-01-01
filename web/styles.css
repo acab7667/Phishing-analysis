@@ -1098,6 +1098,106 @@ textarea::placeholder {
   color: var(--muted);
 }
 
+/* Management Escalation & Ticketing Brief */
+.comms-card {
+  margin-top: 0;
+}
+
+.btn-compact {
+  padding: 0.42rem 0.9rem;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+
+.comms-controls {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.ctrl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.ctrl-field label {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.ctrl-field input,
+.ctrl-field select {
+  width: 100%;
+  background: rgba(5, 8, 15, 0.82);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.68rem;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ctrl-field input:focus,
+.ctrl-field select:focus {
+  outline: none;
+  border-color: var(--border-bright);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.09);
+}
+
+.ctrl-field select option {
+  background: #0b1120;
+  color: var(--text);
+}
+
+.brief-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+}
+
+.brief-tab {
+  background: var(--surface-subtle);
+  color: var(--muted-2);
+  border: 1px solid var(--border);
+  padding: 0.44rem 0.88rem;
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.brief-tab:hover:not(.active) {
+  color: var(--text);
+  border-color: rgba(148, 163, 184, 0.32);
+}
+
+.brief-tab.active {
+  color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12);
+  border-color: rgba(34, 211, 238, 0.42);
+}
+
+@media (max-width: 980px) {
+  .comms-controls {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 620px) {
+  .comms-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Case Studies & Playbook Tabs */
 .panel-intro {
   margin-bottom: 1.2rem;

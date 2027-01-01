@@ -250,3 +250,43 @@ def format_html(report: AnalysisReport) -> str:
 </body>
 </html>
 """
+
+
+def format_escalation_brief(report: AnalysisReport, ticket_id: str = "SOC-CASE-001") -> str:
+    """Render concise Higher Management Update + Escalation & Ticketing Remark."""
+    auth = report.authentication
+    meta = report.email_metadata
+    priority_map = {
+        "Critical": "P1 - Critical",
+        "High": "P2 - High",
+        "Medium": "P3 - Medium",
+        "Low": "P4 - Low",
+    }
+    priority = priority_map.get(report.severity, "P3 - Medium")
+    mitre = ", ".join(f"{t['id']} ({t['name']})" for t in report.heuristics.mitre_techniques) or "None"
+    iocs = [
+        *(f"- URL: {u.defanged}" for u in report.iocs.urls),
+        *(f"- Domain: {d}" for d in report.iocs.defanged_domains[:5]),
+        *(f"- IP: {ip}" for ip in report.iocs.defanged_ips[:4]),
+        *(f"- Attachment: {a['filename']} (SHA-256: {a['sha256']})" for a in report.iocs.attachment_hashes),
+    ] or ["- None extracted"]
+    recs = [f"{idx}. {r}" for idx, r in enumerate(report.heuristics.recommendations[:4], 1)]
+
+    lines = [
+        f"=== HIGHER MANAGEMENT UPDATE & ESCALATION BRIEF ({ticket_id}) ===",
+        f"Timestamp (UTC) : {report.analyzed_at}",
+        f"Verdict         : {report.verdict} ({priority})",
+        f"Risk / Conf     : {report.risk_score}/100 | Confidence: {report.confidence_score}% ({report.confidence_label})",
+        f"Subject         : {meta.get('subject', '') or 'N/A'}",
+        f"From            : {meta.get('from', '') or 'N/A'}",
+        f"Authentication  : SPF={auth.spf.upper()} | DKIM={auth.dkim.upper()} | DMARC={auth.dmarc.upper()}",
+        f"MITRE ATT&CK    : {mitre}",
+        "",
+        "--- DEFANGED IOCs ---",
+        *iocs,
+        "",
+        "--- CONTAINMENT & NEXT STEPS ---",
+        *recs,
+    ]
+    return "\n".join(lines) + "\n"
+

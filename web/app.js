@@ -92,6 +92,7 @@ const state = {
   backendEnrichmentCaps: null,
   currentFilename: "pasted_email.eml",
   lastReport: null,
+  activeBriefTab: "management",
   toastTimer: null,
 };
 
@@ -892,6 +893,227 @@ function renderReport(report) {
   document.getElementById("recsList").innerHTML = (report.heuristics.recommendations || [])
     .map((rec) => `<li><label><input type="checkbox" /><span>${escapeHtml(rec)}</span></label></li>`)
     .join("");
+
+  // Auto-select sensible default disposition & generate Management / Escalation / Ticketing Briefs
+  const statusSelect = document.getElementById("incidentStatusSelect");
+  if (statusSelect) {
+    if (report.verdict === "BENIGN") statusSelect.value = "false_positive";
+    else if (report.risk_score >= 75) statusSelect.value = "contained";
+    else statusSelect.value = "under_investigation";
+  }
+  const ticketInput = document.getElementById("ticketIdInput");
+  if (ticketInput && !ticketInput.value.trim()) {
+    const d = new Date();
+    const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+    ticketInput.value = `SOC-${ymd}-${String(Math.floor(100 + Math.random() * 900))}`;
+  }
+  updateBriefOutput();
+}
+
+// ---------- Management Update, Escalation & Ticketing Brief Generator ----------
+function mapPriority(severity) {
+  if (severity === "Critical") return "P1 - Critical";
+  if (severity === "High") return "P2 - High";
+  if (severity === "Medium") return "P3 - Medium";
+  return "P4 - Low";
+}
+
+function generateBriefTemplates(report) {
+  const ticketId = (document.getElementById("ticketIdInput")?.value || "SOC-CASE-001").trim();
+  const analyst = (document.getElementById("analystNameInput")?.value || "SOC Tier 1 Analyst").trim();
+  const statusKey = document.getElementById("incidentStatusSelect")?.value || "under_investigation";
+  const lang = document.getElementById("briefLangSelect")?.value || "bm";
+  const extraRemark = (document.getElementById("analystRemarksInput")?.value || "").trim();
+
+  const statusLabels = {
+    bm: {
+      under_investigation: "Dalam Siasatan Aktif (Under Investigation)",
+      contained: "Berjaya Dibendung & Disekat (Contained & Blocked)",
+      escalated_clicked: "Pengguna Berinteraksi — Dieskalasi Segera (Escalated)",
+      false_positive: "Positif Palsu / Selamat (Closed - Benign)",
+    },
+    en: {
+      under_investigation: "Under Active Investigation",
+      contained: "Contained & Blocked",
+      escalated_clicked: "User Interacted — Escalated to IR",
+      false_positive: "False Positive / Benign (Closed)",
+    },
+  };
+
+  const priority = mapPriority(report.severity);
+  const conf = report.confidence || { score: 85, label: "High" };
+  const auth = report.authentication;
+  const meta = report.email_metadata;
+  const findings = report.heuristics.findings || [];
+  const topFindings = findings.slice(0, 5).map((f) => `- [${f.severity.toUpperCase()}] ${f.description} (${f.evidence || f.rule_id})`).join("\n") || "- None";
+  const mitreStr = (report.heuristics.mitre_techniques || []).map((m) => `${m.id} (${m.name})`).join(", ") || "None mapped";
+  const defangedUrls = (report.iocs.urls || []).map((u) => u.defanged);
+  const defangedDomains = report.iocs.defanged_domains || [];
+  const defangedIps = report.iocs.defanged_ips || [];
+  const attSummary = (report.iocs.attachment_hashes || []).map((a) => `${a.filename} [SHA-256: ${a.sha256}]`);
+  const recsList = (report.heuristics.recommendations || []).slice(0, 4).map((r, idx) => `${idx + 1}. ${r}`).join("\n");
+  const timestamp = report.analyzed_at || new Date().toISOString();
+
+  const iocLines = [
+    ...defangedUrls.map((u) => `- URL: ${u}`),
+    ...defangedDomains.slice(0, 5).map((d) => `- Domain: ${d}`),
+    ...defangedIps.slice(0, 4).map((ip) => `- IP: ${ip}`),
+    ...attSummary.map((a) => `- Attachment: ${a}`),
+  ].join("\n") || "- None extracted";
+
+  // 1. HIGHER MANAGEMENT UPDATE
+  const mgmtBm = `[KEMAS KINI KESELAMATAN SIBER] ${ticketId} | ${report.verdict} (${priority})
+
+Kepada Pengurusan Tertinggi,
+
+Berikut adalah ringkasan status siasatan insiden email yang dilaporkan kepada pasukan SOC:
+
+1. RINGKASAN EKSEKUTIF
+   - ID Kes / Tiket   : ${ticketId}
+   - Klasifikasi      : ${report.verdict} (Skor Risiko: ${report.risk_score}/100 | Keyakinan: ${conf.score}%)
+   - Keutamaan        : ${priority}
+   - Status Semasa    : ${statusLabels.bm[statusKey]}
+   - Subjek Email     : ${meta.subject || "N/A"}
+   - Pengirim         : ${meta.from || "N/A"}
+
+2. PENILAIAN IMPAK & PENEMUAN UTAMA
+   - Status Autentikasi: SPF=${auth.spf.toUpperCase()}, DKIM=${auth.dkim.toUpperCase()}, DMARC=${auth.dmarc.toUpperCase()}
+   - Jumlah Indikator Dikesan: ${findings.length} petunjuk risiko${findings.length ? ` (termasuk ${findings[0].description})` : ""}
+   - Pemetaan MITRE ATT&CK: ${mitreStr}${extraRemark ? `\n   - Catatan Siasatan: ${extraRemark}` : ""}
+
+3. TINDAKAN BENDUNGAN & LANGKAH SETERUSNYA
+${recsList}
+
+Pasukan SOC akan terus memantau log emel dan rangkaian serta memberi maklum balas sekiranya terdapat perkembangan lanjut.
+
+Disediakan oleh,
+${analyst}
+Masa Laporan (UTC): ${timestamp}`;
+
+  const mgmtEn = `[CYBERSECURITY UPDATE] ${ticketId} | ${report.verdict} (${priority})
+
+Dear Leadership / Higher Management,
+
+Please find below an executive update regarding a reported email security incident triaged by the SOC team:
+
+1. EXECUTIVE SUMMARY
+   - Case / Ticket ID : ${ticketId}
+   - Verdict          : ${report.verdict} (Risk Score: ${report.risk_score}/100 | Confidence: ${conf.score}%)
+   - Priority         : ${priority}
+   - Current Status   : ${statusLabels.en[statusKey]}
+   - Email Subject    : ${meta.subject || "N/A"}
+   - Reported Sender  : ${meta.from || "N/A"}
+
+2. IMPACT & KEY FINDINGS
+   - Email Authentication: SPF=${auth.spf.toUpperCase()}, DKIM=${auth.dkim.toUpperCase()}, DMARC=${auth.dmarc.toUpperCase()}
+   - Risk Signals Detected: ${findings.length} indicator(s)${findings.length ? ` (primary: ${findings[0].description})` : ""}
+   - MITRE ATT&CK Mapping: ${mitreStr}${extraRemark ? `\n   - Investigation Note: ${extraRemark}` : ""}
+
+3. CONTAINMENT ACTIONS & NEXT STEPS
+${recsList}
+
+The SOC team continues monitoring mail gateway and endpoint telemetry and will provide updates should further action be required.
+
+Prepared by,
+${analyst}
+Report Timestamp (UTC): ${timestamp}`;
+
+  // 2. ESCALATION NOTICE (TIER 2 / IR / CISO)
+  const escBm = `=== NOTIS ESKALASI INSIDEN SOC (TIER 2 / IR / PENGURUSAN) ===
+ID Tiket     : ${ticketId}
+Keutamaan    : ${priority}
+Keputusan    : ${report.verdict} | Skor: ${report.risk_score}/100 (Heuristik: ${report.score_breakdown.heuristic_score}, ML: ${report.score_breakdown.ml_score}%, Keyakinan: ${conf.score}%)
+Status       : ${statusLabels.bm[statusKey]}
+Masa (UTC)   : ${timestamp}
+Penganalisis : ${analyst}
+
+[1] BUTIRAN ARTIFAK EMAIL
+- Fail        : ${report.source_name}
+- Subjek      : ${meta.subject || "N/A"}
+- From        : ${meta.from || "N/A"}
+- To          : ${meta.to || "N/A"}
+- Reply-To    : ${meta.reply_to || "N/A"} (${auth.reply_to_aligned ? "Aligned" : "MISMATCH"})
+- Return-Path : ${meta.return_path || "N/A"} (${auth.return_path_aligned ? "Aligned" : "MISMATCH"})
+- Autentikasi : SPF=${auth.spf.toUpperCase()} | DKIM=${auth.dkim.toUpperCase()} | DMARC=${auth.dmarc.toUpperCase()}
+
+[2] PENEMUAN TEKNIKAL & TTP (MITRE ATT&CK: ${mitreStr})
+${topFindings}
+
+[3] IOC DEFANGED (UNTUK SEKATAN SEG / DNS / PROXY / EDR)
+${iocLines}
+
+[4] TINDAKAN ESKALASI DIPERLUKAN
+${recsList}${extraRemark ? `\n\n[5] CATATAN TAMBAHAN PENGANALISIS\n${extraRemark}` : ""}`;
+
+  const escEn = `=== SOC INCIDENT ESCALATION NOTICE (TIER 2 / IR / LEADERSHIP) ===
+Ticket ID    : ${ticketId}
+Priority     : ${priority}
+Verdict      : ${report.verdict} | Risk: ${report.risk_score}/100 (Heuristic: ${report.score_breakdown.heuristic_score}, ML: ${report.score_breakdown.ml_score}%, Confidence: ${conf.score}%)
+Status       : ${statusLabels.en[statusKey]}
+Timestamp    : ${timestamp}
+Escalated By : ${analyst}
+
+[1] EMAIL ARTIFACT TELEMETRY
+- Artifact    : ${report.source_name}
+- Subject     : ${meta.subject || "N/A"}
+- From        : ${meta.from || "N/A"}
+- To          : ${meta.to || "N/A"}
+- Reply-To    : ${meta.reply_to || "N/A"} (${auth.reply_to_aligned ? "Aligned" : "MISMATCH"})
+- Return-Path : ${meta.return_path || "N/A"} (${auth.return_path_aligned ? "Aligned" : "MISMATCH"})
+- Auth Checks : SPF=${auth.spf.toUpperCase()} | DKIM=${auth.dkim.toUpperCase()} | DMARC=${auth.dmarc.toUpperCase()}
+
+[2] TECHNICAL FINDINGS & TTPs (MITRE ATT&CK: ${mitreStr})
+${topFindings}
+
+[3] DEFANGED IOCs (FOR SEG / DNS / PROXY / EDR BLOCKING)
+${iocLines}
+
+[4] REQUESTED ESCALATION ACTIONS
+${recsList}${extraRemark ? `\n\n[5] ANALYST ESCALATION REMARK\n${extraRemark}` : ""}`;
+
+  // 3. TICKETING SYSTEM WORK NOTE / REMARK
+  const ticketText = `[SOC TRIAGE WORK NOTE | ${ticketId}]
+Timestamp (UTC) : ${timestamp}
+Analyst         : ${analyst}
+Disposition     : ${lang === "bm" ? statusLabels.bm[statusKey] : statusLabels.en[statusKey]}
+Verdict / Risk  : ${report.verdict} (${report.risk_score}/100 | Severity: ${report.severity} | Priority: ${priority} | Confidence: ${conf.score}%)
+Engines Used    : Headers, Heuristics, NLP/ML (${report.ml_prediction.label} ${(report.ml_prediction.phishing_probability * 100).toFixed(1)}%), ${(report.enrichment?.engines_active || []).join(", ") || "Local Only"}
+
+--- HEADER & AUTH SUMMARY ---
+From: ${meta.from || "N/A"} | Reply-To: ${meta.reply_to || "N/A"} | Return-Path: ${meta.return_path || "N/A"}
+Subject: ${meta.subject || "N/A"}
+SPF=${auth.spf.toUpperCase()} | DKIM=${auth.dkim.toUpperCase()} | DMARC=${auth.dmarc.toUpperCase()} | RP-Aligned=${auth.return_path_aligned} | RT-Aligned=${auth.reply_to_aligned}
+
+--- KEY DETECTIONS (${findings.length}) ---
+${topFindings}
+MITRE ATT&CK: ${mitreStr}
+
+--- DEFANGED IOCs ---
+${iocLines}
+
+--- ACTIONS / REMARK ---
+${recsList}${extraRemark ? `\nAnalyst Note: ${extraRemark}` : ""}`;
+
+  const management = lang === "bm" ? mgmtBm : lang === "en" ? mgmtEn : `${mgmtBm}\n\n${"=".repeat(64)}\n\n${mgmtEn}`;
+  const escalation = lang === "bm" ? escBm : lang === "en" ? escEn : `${escBm}\n\n${"=".repeat(64)}\n\n${escEn}`;
+
+  return { management, escalation, ticket: ticketText };
+}
+
+function updateBriefOutput() {
+  if (!state.lastReport) return;
+  const templates = generateBriefTemplates(state.lastReport);
+  const outputEl = document.getElementById("briefOutput");
+  const modeLabel = document.getElementById("briefModeLabel");
+  if (!outputEl) return;
+
+  const labels = {
+    management: "HIGHER MANAGEMENT UPDATE — READY TO SEND",
+    escalation: "ESCALATION NOTICE (TIER 2 / IR / CISO) — READY TO SEND",
+    ticket: "TICKETING SYSTEM WORK NOTE / REMARK — READY TO PASTE",
+  };
+  outputEl.value = templates[state.activeBriefTab] || templates.management;
+  if (modeLabel) modeLabel.textContent = labels[state.activeBriefTab] || labels.management;
 }
 
 // ---------- Actions ----------
@@ -1085,6 +1307,48 @@ async function init() {
     if (!state.lastReport) return;
     downloadFile(`${state.lastReport.source_name}.report.md`, buildMarkdownFromReport(state.lastReport), "text/markdown");
     showToast("Downloaded SOC Markdown report");
+  });
+
+  // Management Escalation & Ticketing Brief controls
+  document.querySelectorAll(".brief-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".brief-tab").forEach((b) => {
+        b.classList.remove("active");
+        b.setAttribute("aria-selected", "false");
+      });
+      btn.classList.add("active");
+      btn.setAttribute("aria-selected", "true");
+      state.activeBriefTab = btn.dataset.brief;
+      updateBriefOutput();
+    });
+  });
+
+  ["ticketIdInput", "analystNameInput", "incidentStatusSelect", "briefLangSelect", "analystRemarksInput"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("input", updateBriefOutput);
+    el.addEventListener("change", updateBriefOutput);
+  });
+
+  document.getElementById("copyBriefBtn").addEventListener("click", () => {
+    const text = document.getElementById("briefOutput")?.value || "";
+    if (!text.trim()) return;
+    copyText(text, "Copied brief to clipboard");
+  });
+
+  document.getElementById("downloadBriefBtn").addEventListener("click", () => {
+    if (!state.lastReport) return;
+    const t = generateBriefTemplates(state.lastReport);
+    const combined = [
+      t.management,
+      "\n" + "=".repeat(72) + "\n",
+      t.escalation,
+      "\n" + "=".repeat(72) + "\n",
+      t.ticket,
+    ].join("\n");
+    const ticketId = (document.getElementById("ticketIdInput")?.value || "soc-brief").replace(/[^a-zA-Z0-9_-]/g, "_");
+    downloadFile(`${ticketId}_escalation_and_ticket_brief.txt`, combined, "text/plain");
+    showToast("Exported all 3 briefs (.txt)");
   });
 }
 
